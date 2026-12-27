@@ -2,11 +2,12 @@
 // Backend: packageController.py (/api/admin/packages), ebookController.py (/api/admin/ebooks),
 // miscController.py (/api/admin/misc: documents, category, courses, subjects).
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Package, Pencil, Plus, Send, Settings, Trash2, Upload, UserPlus, Users } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
-import { openFile, request } from '../api/client'
+import { request } from '../api/client'
 import { useApi } from '../api/useApi'
+import { BookReader } from '../components/BookReader'
 import { BookCover, BookDetails, BookPrice, EmptyShelf, MarkedCover } from '../components/books'
 import { CategoryChips, CategoryIndex, CategoryPath } from '../components/categoryBrowse'
 import { CategoryModal, DeleteCategoryModal, TreeCategorySelect } from '../components/categoryForms'
@@ -1218,16 +1219,21 @@ export function EbooksPage() {
     reloadAll()
   }
 
-  async function open(b) {
-    try {
-      await openFile(`${BOOKS}${b.id}/stream`)
-    } catch (err) {
-      setNotice({ tone: 'error', text: err.message })
-    }
+  // The book open in the reader, which takes the place of the list. Kept in the browser history,
+  // so Back (or "Books" in the menu) returns to the list, just as it was.
+  const navigate = useNavigate()
+  const reading = location.state?.reading
+  const listScroll = useRef(0)
+  const read = (b) => {
+    listScroll.current = window.scrollY
+    navigate(location, { state: { reading: { id: b.id, title: b.title, author: b.author } } })
   }
+  useLayoutEffect(() => {
+    if (!reading) window.scrollTo(0, listScroll.current)
+  }, [reading])
   const actions = (b) => (
     <span className="flex justify-end gap-0.5">
-      <IconButton icon={Eye} label="Read" onClick={() => open(b)} />
+      <IconButton icon={Eye} label="Read" onClick={() => read(b)} />
       {mine && <IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => setModal({ edit: b.id })} />}
       {mine && <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setModal({ del: b })} />}
     </span>
@@ -1271,107 +1277,110 @@ export function EbooksPage() {
 
   return (
     <>
-      <PageHeader
-        preview={false}
-        title="Books"
-        subtitle="E-books for your store and for students in their packages."
-        actions={<Button icon={Plus} onClick={() => setModal({ add: true })}>Add book</Button>}
-      />
-      <div className="mb-5 flex gap-6 border-b border-line" role="tablist" aria-label="Library">
-        {[['My books', count(allRes)], ['Store books', count(storeRes)]].map(([name, n]) => (
-          <button key={name} type="button" role="tab" aria-selected={src === name} onClick={() => { setSrc(name); clearFilters() }} className={cx('-mb-px border-b-2 pb-2.5 text-sm font-semibold transition', src === name ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink')}>
-            {name} <span className="ml-1 font-medium tabular-nums">{n}</span>
-          </button>
-        ))}
-      </div>
-      <PageNotice notice={notice} onClose={() => setNotice(null)} />
-      <LoadError res={res} what="books" />
-      <div className="grid items-start gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
-        <CategoryIndex kind={BOOKS_TREE} tree={tree} added={added} total={(mine ? allRes : storeRes).stale?.total} value={category} onChange={setCategory} onNew={mine ? (parent) => setModal({ newCat: parent }) : undefined} />
-        <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="w-full sm:w-auto sm:min-w-56 sm:flex-1"><SearchInput placeholder="Search by title or author…" value={text} onChange={(e) => setText(e.target.value)} /></div>
-            {mine && (
-              <Select
-                className="w-auto min-w-0 flex-1 sm:w-44 sm:flex-none"
-                aria-label="Status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                options={[{ value: '', label: 'All statuses' }, { value: 'published', label: `Published (${count(pubRes)})` }, { value: 'draft', label: `Drafts (${count(draftRes)})` }]}
+      <div hidden={!!reading}>
+        <PageHeader
+          preview={false}
+          title="Books"
+          subtitle="E-books for your store and for students in their packages."
+          actions={<Button icon={Plus} onClick={() => setModal({ add: true })}>Add book</Button>}
+        />
+        <div className="mb-5 flex gap-6 border-b border-line" role="tablist" aria-label="Library">
+          {[['My books', count(allRes)], ['Store books', count(storeRes)]].map(([name, n]) => (
+            <button key={name} type="button" role="tab" aria-selected={src === name} onClick={() => { setSrc(name); clearFilters() }} className={cx('-mb-px border-b-2 pb-2.5 text-sm font-semibold transition', src === name ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink')}>
+              {name} <span className="ml-1 font-medium tabular-nums">{n}</span>
+            </button>
+          ))}
+        </div>
+        <PageNotice notice={notice} onClose={() => setNotice(null)} />
+        <LoadError res={res} what="books" />
+        <div className="grid items-start gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
+          <CategoryIndex kind={BOOKS_TREE} tree={tree} added={added} total={(mine ? allRes : storeRes).stale?.total} value={category} onChange={setCategory} onNew={mine ? (parent) => setModal({ newCat: parent }) : undefined} />
+          <div className="min-w-0">
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <div className="w-full sm:w-auto sm:min-w-56 sm:flex-1"><SearchInput placeholder="Search by title or author…" value={text} onChange={(e) => setText(e.target.value)} /></div>
+              {mine && (
+                <Select
+                  className="w-auto min-w-0 flex-1 sm:w-44 sm:flex-none"
+                  aria-label="Status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  options={[{ value: '', label: 'All statuses' }, { value: 'published', label: `Published (${count(pubRes)})` }, { value: 'draft', label: `Drafts (${count(draftRes)})` }]}
+                />
+              )}
+              <Segmented options={['Grid', 'List']} value={view} onChange={(v) => { setView(v); localStorage.setItem(BOOK_VIEW_KEY, v) }} />
+            </div>
+            {category && (
+              <CategoryPath
+                kind={BOOKS_TREE}
+                category={category}
+                onPick={setCategory}
+                {...(mine && current && category !== 'Other' && {
+                  onAdd: () => setModal({ newCat: category }),
+                  onEdit: () => setModal({ editCat: category }),
+                  onDelete: () => setModal({ delCat: current }),
+                })}
               />
             )}
-            <Segmented options={['Grid', 'List']} value={view} onChange={(v) => { setView(v); localStorage.setItem(BOOK_VIEW_KEY, v) }} />
-          </div>
-          {category && (
-            <CategoryPath
-              kind={BOOKS_TREE}
-              category={category}
-              onPick={setCategory}
-              {...(mine && current && category !== 'Other' && {
-                onAdd: () => setModal({ newCat: category }),
-                onEdit: () => setModal({ editCat: category }),
-                onDelete: () => setModal({ delCat: current }),
-              })}
-            />
-          )}
-          {current?.children.length > 0 && !search && !status && <CategoryChips nodes={current.children} onPick={setCategory} />}
-          {shown && filtered && (
-            <p className="mb-3 text-sm text-ink-2">
-              {plural(total, 'book')}{category ? ` in ${leafOf(category)}${current?.children.length ? ' and its sub-categories' : ''}` : ''}{search ? ` for “${search}”` : ''}. <button type="button" className="font-semibold text-brand hover:underline" onClick={clearFilters}>Clear</button>
-            </p>
-          )}
-          {!shown ? (
-            res.loading && <Card><div className="grid min-h-60 place-items-center text-sm text-ink-2">Loading books…</div></Card>
-          ) : rows.length === 0 ? (
-            filtered ? (
-              <EmptyShelf title="No books on this shelf" text={search ? 'Try another title or author.' : 'Books appear here once they match this category and status.'} />
-            ) : (
-              <EmptyShelf
-                title={mine ? 'Your library is empty' : 'No store books yet'}
-                text={mine ? 'Add your first book as a PDF. Set a price to sell it, or leave it free.' : 'Books shared by the platform will appear here, ready to add to your packages.'}
-                onAdd={mine ? () => setModal({ add: true }) : undefined}
-              />
-            )
-          ) : (
-            <>
-              {view === 'List' ? (
-                <Card padded={false} className={cx(res.loading && 'opacity-60')}>
-                  <Table columns={columns} rows={rows} pagination={{ page, pageSize, total, onPage: setPage }} />
-                </Card>
+            {current?.children.length > 0 && !search && !status && <CategoryChips nodes={current.children} onPick={setCategory} />}
+            {shown && filtered && (
+              <p className="mb-3 text-sm text-ink-2">
+                {plural(total, 'book')}{category ? ` in ${leafOf(category)}${current?.children.length ? ' and its sub-categories' : ''}` : ''}{search ? ` for “${search}”` : ''}. <button type="button" className="font-semibold text-brand hover:underline" onClick={clearFilters}>Clear</button>
+              </p>
+            )}
+            {!shown ? (
+              res.loading && <Card><div className="grid min-h-60 place-items-center text-sm text-ink-2">Loading books…</div></Card>
+            ) : rows.length === 0 ? (
+              filtered ? (
+                <EmptyShelf title="No books on this shelf" text={search ? 'Try another title or author.' : 'Books appear here once they match this category and status.'} />
               ) : (
-                <div className={cx('grid grid-cols-2 gap-x-4 gap-y-6 rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5 sm:grid-cols-3 sm:gap-x-6 sm:p-5 xl:grid-cols-5', res.loading && 'opacity-60')}>
-                  {rows.map((b) => (
-                    <div key={b.id} className="flex min-w-0 flex-col">
-                      <button type="button" onClick={() => setModal({ book: b })} aria-label={`Open ${b.title}`} className="group text-left">
-                        <MarkedCover b={b} className="transition-transform duration-200 group-hover:-translate-y-1" />
-                        <span className="mt-3 line-clamp-2 text-sm leading-snug font-semibold group-hover:text-brand" title={b.title}>{b.title}</span>
-                        <span className="mt-0.5 block truncate text-xs text-ink-2">{b.author || 'Author not set'}</span>
-                      </button>
-                      <div className="mt-auto grid justify-items-start gap-1 pt-1.5">
-                        <BookPrice b={b} />
-                        {actions(b)}
+                <EmptyShelf
+                  title={mine ? 'Your library is empty' : 'No store books yet'}
+                  text={mine ? 'Add your first book as a PDF. Set a price to sell it, or leave it free.' : 'Books shared by the platform will appear here, ready to add to your packages.'}
+                  onAdd={mine ? () => setModal({ add: true }) : undefined}
+                />
+              )
+            ) : (
+              <>
+                {view === 'List' ? (
+                  <Card padded={false} className={cx(res.loading && 'opacity-60')}>
+                    <Table columns={columns} rows={rows} pagination={{ page, pageSize, total, onPage: setPage }} />
+                  </Card>
+                ) : (
+                  <div className={cx('grid grid-cols-2 gap-x-4 gap-y-6 rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5 sm:grid-cols-3 sm:gap-x-6 sm:p-5 xl:grid-cols-5', res.loading && 'opacity-60')}>
+                    {rows.map((b) => (
+                      <div key={b.id} className="flex min-w-0 flex-col">
+                        <button type="button" onClick={() => setModal({ book: b })} aria-label={`Open ${b.title}`} className="group text-left">
+                          <MarkedCover b={b} className="transition-transform duration-200 group-hover:-translate-y-1" />
+                          <span className="mt-3 line-clamp-2 text-sm leading-snug font-semibold group-hover:text-brand" title={b.title}>{b.title}</span>
+                          <span className="mt-0.5 block truncate text-xs text-ink-2">{b.author || 'Author not set'}</span>
+                        </button>
+                        <div className="mt-auto grid justify-items-start gap-1 pt-1.5">
+                          <BookPrice b={b} />
+                          {actions(b)}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                )}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  {total > BOOK_PAGE_SIZES[0] && <div className="w-32"><Select aria-label="Books per page" value={String(pageSize)} onChange={(e) => setPageSize(Number(e.target.value))} options={BOOK_PAGE_SIZES.map((n) => ({ value: String(n), label: `Show ${n}` }))} /></div>}
+                  {view === 'Grid' && total > pageSize && <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} /></div>}
                 </div>
-              )}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                {total > BOOK_PAGE_SIZES[0] && <div className="w-32"><Select aria-label="Books per page" value={String(pageSize)} onChange={(e) => setPageSize(Number(e.target.value))} options={BOOK_PAGE_SIZES.map((n) => ({ value: String(n), label: `Show ${n}` }))} /></div>}
-                {view === 'Grid' && total > pageSize && <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} /></div>}
-              </div>
-            </>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </div>
-      {modal?.book && (
+      {modal?.book && !reading && (
         <BookDetails
           b={modal.book}
           onClose={() => setModal(null)}
-          onRead={() => open(modal.book)}
+          onRead={() => read(modal.book)}
           onEdit={mine ? () => setModal({ edit: modal.book.id }) : undefined}
           onDelete={mine ? () => setModal({ del: modal.book }) : undefined}
         />
       )}
+      {reading && <BookReader key={reading.id} title={reading.title} author={reading.author} path={`${BOOKS}${reading.id}/stream`} onClose={() => navigate(-1)} />}
       {(modal?.add || modal?.edit) && (
         <BookEditor
           id={modal.edit}

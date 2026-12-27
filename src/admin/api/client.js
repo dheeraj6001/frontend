@@ -134,18 +134,3 @@ export const SITE_URL = (getVendor()?.apiUrl || import.meta.env.VITE_API_URL || 
 
 /** Full URL of an API path (for the rare call that needs raw fetch, eg. reading a stream). */
 export const apiUrl = (path) => baseUrl() + path
-
-/** Opens an authenticated file (eg. a book stream) in a new tab. */
-export async function openFile(path) {
-  const win = window.open('', '_blank')
-  try {
-    const res = await request(path, { raw: true })
-    const href = URL.createObjectURL(await res.blob())
-    if (win) win.location.href = href
-    else window.location.href = href
-    setTimeout(() => URL.revokeObjectURL(href), 60000)
-  } catch (err) {
-    win?.close()
-    throw err
-  }
-}
