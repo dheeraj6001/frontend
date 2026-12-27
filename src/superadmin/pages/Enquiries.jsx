@@ -9,13 +9,13 @@ import ListFooter from '../../components/ListFooter'
 import Modal from '../../components/Modal'
 import { Badge, PageHeader } from '../../components/Status'
 import { useToast } from '../../components/Toast'
-import { ago, colorFor, fmtDateTime } from '../../utils/format'
+import { ago, colorFor, fmtDateTime, fmtNum } from '../../utils/format'
 
 const STATUSES = ['new', 'contacted', 'qualified', 'won', 'lost']
 const LABEL = { new: 'New', contacted: 'Contacted', qualified: 'Qualified', won: 'Won', lost: 'Lost' }
 const TONE = { new: 'bg-indigo-50 text-indigo-700', contacted: 'bg-sky-50 text-sky-700', qualified: 'bg-amber-50 text-amber-700', won: 'bg-emerald-50 text-emerald-700', lost: 'bg-slate-100 text-slate-500' }
-const typeKey = (t) => (t === 'demo' || t === 'demo_request' ? 'demo' : t === 'enquiry' ? 'enquiry' : 'contact')
-const TYPE = { demo: ['Demo', 'info'], enquiry: ['Enquiry', 'warn'], contact: ['Contact', 'slate'] }
+const typeKey = (t) => (t === 'demo' || t === 'demo_request' ? 'demo' : t === 'enquiry' ? 'enquiry' : t === 'meta_lead' ? 'meta' : 'contact')
+const TYPE = { demo: ['Demo', 'info'], enquiry: ['Enquiry', 'warn'], meta: ['Facebook lead', 'info'], contact: ['Contact', 'slate'] }
 const digits = (m) => String(m || '').replace(/\D/g, '')
 const wa = (m) => {
   const d = digits(m)
@@ -35,7 +35,8 @@ export default function Enquiries() {
   const toast = useToast()
   const L = useListState(api.list, { search: '', type: '', status: '', range: '' })
   const { filters, setFilter, list } = L
-  const stats = useApi(() => api.stats().catch(() => null))
+  const stats = useApi(() => api.stats({ institute: filters.institute || undefined }).catch(() => null), [filters.institute])
+  const insts = useApi(() => api.institutes().catch(() => null))
   const [selected, setSelected] = useState(() => new Set())
   const [open, setOpen] = useState(null)
   const [note, setNote] = useState('')
@@ -78,6 +79,7 @@ export default function Enquiries() {
       toast(`Deleted ${r.deleted}`)
       L.afterRemove(ids.length)
       stats.reload()
+      insts.reload()
     } catch (e) {
       toast(e.message, 'bad')
     }
@@ -124,7 +126,7 @@ export default function Enquiries() {
 
   return (
     <>
-      <PageHeader title="Enquiries" subtitle="Leads from every website form">
+      <PageHeader title="Enquiries" subtitle="Enquiries from every institute's website">
         <button className="btn-outline" disabled={exporting} onClick={exportCsv}><Icon name="download" className="size-4" /> {exporting ? 'Exporting…' : 'Export CSV'}</button>
       </PageHeader>
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -138,8 +140,13 @@ export default function Enquiries() {
       <div className="card overflow-hidden p-0">
         <div className="flex flex-col gap-2 border-b border-slate-100 p-4 lg:flex-row lg:flex-wrap dark:border-slate-800">
           <SearchInput value={filters.search} onChange={(v) => setFilter('search', v)} placeholder="Search name, email, mobile" />
+          <select className="select lg:max-w-72" value={filters.institute} onChange={(e) => { setFilter('institute', e.target.value); setSelected(new Set()) }} aria-label="Institute">
+            <option value="">All institutes</option>
+            {(insts.data?.results || []).map((i) => <option key={i._id} value={i._id}>{i.name}{i.site_url ? ` · ${i.site_url}` : ''} ({fmtNum(i.enquiries)})</option>)}
+            <option value="none">No institute ({fmtNum(insts.data?.none || 0)})</option>
+          </select>
           <select className="select" value={filters.type} onChange={(e) => setFilter('type', e.target.value)} aria-label="Type">
-            <option value="">All types</option><option value="demo">Demo requests</option><option value="enquiry">Enquiries</option><option value="contact">Contact form</option>
+            <option value="">All types</option><option value="demo">Demo requests</option><option value="enquiry">Enquiries</option><option value="contact">Contact form</option><option value="meta">Facebook leads</option>
           </select>
           <select className="select" value={filters.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status">
             <option value="">All statuses</option>
@@ -147,11 +154,6 @@ export default function Enquiries() {
           </select>
           <select className="select" value={filters.range} onChange={(e) => setFilter('range', e.target.value)} aria-label="Date range">
             <option value="">Any time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
-          </select>
-          <select className="select" value={filters.institute} onChange={(e) => setFilter('institute', e.target.value)} aria-label="Site">
-            <option value="">All sites</option>
-            {(stats.data?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            <option value="none">No site recorded</option>
           </select>
           <button className="btn-ghost lg:ml-auto" onClick={() => ['search', 'type', 'status', 'range', 'institute'].forEach((k) => setFilter(k, ''))}>Reset</button>
         </div>
@@ -173,16 +175,16 @@ export default function Enquiries() {
             <thead>
               <tr>
                 <th className="th w-10"><input type="checkbox" className="accent-indigo-600" checked={allOn} onChange={(e) => setSelected((s) => { const n = new Set(s); pageIds.forEach((id) => (e.target.checked ? n.add(id) : n.delete(id))); return n })} aria-label="Select all" /></th>
-                {['Lead', 'Contact', 'Request', 'Status', 'Note', 'Received'].map((h) => <th key={h} className="th">{h}</th>)}
+                {['Lead', 'Institute', 'Contact', 'Request', 'Status', 'Note', 'Received'].map((h) => <th key={h} className="th">{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {list.loading ? (
-                [0, 1, 2, 3, 4].map((i) => <tr key={i}><td colSpan={7} className="td"><div className="h-5 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>)
+                [0, 1, 2, 3, 4].map((i) => <tr key={i}><td colSpan={8} className="td"><div className="h-5 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>)
               ) : list.error ? (
-                <tr><td colSpan={7} className="td text-center text-red-600">{list.error}</td></tr>
+                <tr><td colSpan={8} className="td text-center text-red-600">{list.error}</td></tr>
               ) : !list.rows.length ? (
-                <tr><td colSpan={7} className="td py-10 text-center text-slate-500">{Object.values(filters).some(Boolean) ? 'No enquiries match these filters.' : 'No enquiries yet. New leads from your website forms will appear here.'}</td></tr>
+                <tr><td colSpan={8} className="td py-10 text-center text-slate-500">{Object.values(filters).some(Boolean) ? 'No enquiries match these filters.' : 'No enquiries yet. New leads from your website forms will appear here.'}</td></tr>
               ) : (
                 list.rows.map((r) => {
                   const [tl, tt] = TYPE[typeKey(r.type)]
@@ -192,9 +194,10 @@ export default function Enquiries() {
                       <td className="td">
                         <div className="flex items-center gap-3">
                           <span className="grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" style={{ background: colorFor(r.name) }}>{initials(r.name)}</span>
-                          <div className="min-w-0"><p className="font-medium text-slate-900 dark:text-white">{r.name || 'Unknown'}</p><p className="max-w-40 truncate text-xs text-slate-500">{r.organisation || r.site}</p></div>
+                          <div className="min-w-0"><p className="font-medium text-slate-900 dark:text-white">{r.name || 'Unknown'}</p><p className="max-w-40 truncate text-xs text-slate-500">{r.organisation}</p></div>
                         </div>
                       </td>
+                      <td className="td max-w-44 truncate" title={r.site}>{r.site || '—'}</td>
                       <td className="td" onClick={(e) => e.stopPropagation()}>
                         {r.mobile && <a className="block hover:underline" href={`tel:${digits(r.mobile)}`}>{r.mobile}</a>}
                         {r.email && <a className="block max-w-48 truncate text-xs text-slate-500 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>}
@@ -206,7 +209,7 @@ export default function Enquiries() {
                       </td>
                       <td className="td"><StatusSelect value={r.status} onChange={(v) => setStatus([r._id], v)} /></td>
                       <td className="td max-w-48 truncate text-xs text-slate-500">{r.comment || '—'}</td>
-                      <td className="td text-right text-xs text-slate-500" title={fmtDateTime(r.created_at)}>{ago(r.created_at) || '—'}{r.site && <span className="block">{r.site}</span>}</td>
+                      <td className="td text-right text-xs text-slate-500" title={fmtDateTime(r.created_at)}>{ago(r.created_at) || '—'}</td>
                     </tr>
                   )
                 })
@@ -234,6 +237,7 @@ export default function Enquiries() {
             </div>
             <DL
               rows={[
+                ['Institute', open.site],
                 ['Type', TYPE[typeKey(open.type)][0]],
                 ['Mobile', open.mobile],
                 ['Email', open.email],

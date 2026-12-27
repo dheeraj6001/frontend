@@ -48,7 +48,8 @@ export const questions = {
 
 export const enquiries = {
   list: (q) => get('/enquiry/', q),
-  stats: () => get('/enquiry/stats'),
+  stats: (q) => get('/enquiry/stats', q),
+  institutes: () => get('/enquiry/institutes'),
   exportCsv: (q) => request(`${SA}/enquiry/export`, { query: q, raw: true }),
   setStatus: (id, status) => send('PUT', `/enquiry/${encodeURIComponent(id)}/status`, { status }),
   comment: (id, comment) => send('PUT', `/enquiry/${encodeURIComponent(id)}/comment`, { comment }),
