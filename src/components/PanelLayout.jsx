@@ -1,3 +1,4 @@
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -9,11 +10,29 @@ import { Avatar } from './Status'
 // nav: [{ section: 'Learn', items: [{ to, label, icon, match?: [prefixes], module? }] }]
 //   An item with `module` shows only when that module is in `modules`
 //   (the institute's enabled feature modules); `modules` null shows all.
-export default function PanelLayout({ brand, subtitle, roleLabel, nav, modules = null, profilePath, accent = 'indigo' }) {
+// sideKey: set it to offer a hide/show button for the side menu on desktop; the
+//   choice is remembered in localStorage under this key.
+export default function PanelLayout({ brand, subtitle, roleLabel, nav, modules = null, profilePath, accent = 'indigo', sideKey = null }) {
   const { user, logout, role } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false) // small screens: drawer
+  const [sideHidden, setSideHidden] = useState(() => {
+    try {
+      return Boolean(sideKey) && localStorage.getItem(sideKey) === '1'
+    } catch {
+      return false // storage blocked
+    }
+  })
+  function toggleSide() {
+    const next = !sideHidden
+    setSideHidden(next)
+    try {
+      localStorage.setItem(sideKey, next ? '1' : '0')
+    } catch {
+      /* storage blocked: it still toggles, just isn't remembered */
+    }
+  }
   const displayName = user?.name || user?.email || roleLabel
 
   const isHere = (item) =>
@@ -41,9 +60,9 @@ export default function PanelLayout({ brand, subtitle, roleLabel, nav, modules =
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-68 shrink-0 flex-col print:hidden border-r border-slate-200 bg-white px-4 py-5 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-68 shrink-0 flex-col print:hidden border-r border-slate-200 bg-white px-4 py-5 transition-[translate,margin,visibility] duration-200 lg:sticky lg:top-0 lg:left-auto lg:h-screen lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900 ${
           open ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${sideHidden ? 'lg:invisible lg:-ml-68' : ''}`}
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5 px-2">
@@ -122,6 +141,17 @@ export default function PanelLayout({ brand, subtitle, roleLabel, nav, modules =
           >
             <Icon name="menu" />
           </button>
+          {sideKey && (
+            <button
+              type="button"
+              className="-ml-2 hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:block dark:hover:bg-slate-800 dark:hover:text-white"
+              onClick={toggleSide}
+              aria-label={sideHidden ? 'Show menu' : 'Hide menu'}
+              title={sideHidden ? 'Show menu' : 'Hide menu'}
+            >
+              {sideHidden ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
+            </button>
+          )}
           <div className="flex min-w-0 items-center gap-2 text-sm">
             <span className="text-slate-400">{roleLabel}</span>
             <span className="text-slate-300 dark:text-slate-600">/</span>

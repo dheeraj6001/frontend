@@ -19,9 +19,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { download, request } from '../api/client'
+import { useSession } from '../auth/auth'
 import ScoreBar from '../components/ScoreBar'
 import { useApi } from '../api/useApi'
 import { ConfirmModal } from '../components/dialogs'
+import { hasFeature } from '../lib/features'
 import { accessText, createdAt, fmtDate, idOf, plural, toDate } from '../lib/format'
 import {
   Avatar,
@@ -397,7 +399,8 @@ export function StudentsPage() {
   }, [searchText, search])
 
   const list = useApi(STUDENTS_API, { page, limit: pageSize, search, class_id: classId, source, package_id: packageId })
-  const packagesList = useApi('/api/admin/packages/', { size: 1000 })
+  const hasTests = hasFeature(useSession()?.features, '/admin/packages') // packages and mock tests are part of Tests
+  const packagesList = useApi(hasTests ? '/api/admin/packages/' : null, { size: 1000 })
   const overall = useApi(STUDENTS_API, { limit: 1 }) // whole-institute total for the stat card
   const shown = list.data ?? list.stale
   const total = shown?.total ?? 0
@@ -472,19 +475,23 @@ export function StudentsPage() {
           options={[{ value: '', label: 'All courses' }, ...catalog.courses.map((c) => ({ value: c.id, label: c.title }))]}
           className="sm:w-52"
         />
-        <Select
-          value={packageId}
-          onChange={(e) => { setPackageId(e.target.value); setPage(1); setSelected([]) }}
-          options={[{ value: '', label: 'All packages' }, ...((packagesList.data ?? packagesList.stale)?.data ?? []).map((pk) => ({ value: idOf(pk._id), label: pk.name || 'Untitled package' }))]}
-          className="sm:w-56"
-          aria-label="Filter by package"
-        />
-        <Select
-          value={source}
-          onChange={(e) => { setSource(e.target.value); setPage(1); setSelected([]) }}
-          options={[{ value: '', label: 'All students' }, { value: 'mock_test', label: 'Registered via mock test' }]}
-          className="sm:w-56"
-        />
+        {hasTests && (
+          <>
+            <Select
+              value={packageId}
+              onChange={(e) => { setPackageId(e.target.value); setPage(1); setSelected([]) }}
+              options={[{ value: '', label: 'All packages' }, ...((packagesList.data ?? packagesList.stale)?.data ?? []).map((pk) => ({ value: idOf(pk._id), label: pk.name || 'Untitled package' }))]}
+              className="sm:w-56"
+              aria-label="Filter by package"
+            />
+            <Select
+              value={source}
+              onChange={(e) => { setSource(e.target.value); setPage(1); setSelected([]) }}
+              options={[{ value: '', label: 'All students' }, { value: 'mock_test', label: 'Registered via mock test' }]}
+              className="sm:w-56"
+            />
+          </>
+        )}
         {filtered && (
           <Button variant="ghost" icon={FilterX} onClick={() => { setSearchText(''); setSearch(''); setClassId(''); setSource(''); setPackageId(''); setPage(1); setSelected([]) }}>Reset</Button>
         )}

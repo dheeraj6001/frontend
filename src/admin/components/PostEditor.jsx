@@ -92,6 +92,7 @@ export default function PostEditor({ value = '', onChange, placeholder = 'Start 
           removePlugins: PREMIUM,
           toolbar: { items: TOOLBAR, shouldNotGroupWhenFull: false },
           placeholder,
+          ui: { viewportOffset: { top: 64 } }, // the admin top bar's height
           heading: {
             options: [
               { model: 'paragraph', title: 'Paragraph', class: 'ck-heading_paragraph' },

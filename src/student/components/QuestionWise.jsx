@@ -1,29 +1,35 @@
 import { useMemo, useState } from 'react'
 import { Badge } from '../../components/Status'
+import { fmtSecs as secs } from '../../utils/format'
+import { RESULTS, STATUS, levelLabel, statusOf, subjectOf } from '../reportMeta'
 
 // Question-wise analysis that stays usable for long tests (200+ questions):
 // a compact grid grouped by subject, filters, and a paginated table.
 // When printing, the filters are ignored and every row is shown.
 
-const STATUS = {
-  correct: { label: 'Correct', tone: 'ok', cell: 'bg-emerald-500 text-white' },
-  wrong: { label: 'Wrong', tone: 'bad', cell: 'bg-red-500 text-white' },
-  skipped: { label: 'Not attempted', tone: 'slate', cell: 'bg-slate-100 text-slate-500' },
-  unknown: { label: 'Unavailable', tone: 'slate', cell: 'bg-slate-50 text-slate-400' },
-}
-const LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
 const PAGE = 25
+const STATUS_FILTERS = [['all', 'All'], ...RESULTS.map((k) => [k, STATUS[k].label])]
 
-const secs = (s) => {
-  if (s == null) return '—'
-  const v = Math.max(0, Math.round(s))
-  const m = Math.floor(v / 60)
-  return m ? `${m}m ${String(v % 60).padStart(2, '0')}s` : `${v}s`
+// Questions per subject and status counts, in one pass: { name: { qs, all, correct, wrong, skipped } }
+function bySubject(questions) {
+  const out = new Map()
+  const add = (key, q) => {
+    if (!out.has(key)) out.set(key, { qs: [], all: 0, correct: 0, wrong: 0, skipped: 0 })
+    const g = out.get(key)
+    g.qs.push(q)
+    g.all += 1
+    if (q.status in g) g[q.status] += 1
+  }
+  for (const q of questions) {
+    add(subjectOf(q), q)
+    add('all', q)
+  }
+  return out
 }
 
 export default function QuestionWise({ questions, showGrid = false }) {
-  const subjOf = (q) => q.subject_name || '—'
-  const subjects = useMemo(() => [...new Set(questions.map((q) => q.subject_name || '—'))], [questions])
+  const groups = useMemo(() => bySubject(questions), [questions])
+  const subjects = useMemo(() => [...groups.keys()].filter((k) => k !== 'all'), [groups])
   const [status, setStatus] = useState('all')
   // Starts on the first subject; "All subjects" is the last tab.
   const [subject, setSubject] = useState(() => (subjects.length > 1 ? subjects[0] : 'all'))
@@ -38,7 +44,7 @@ export default function QuestionWise({ questions, showGrid = false }) {
     let r = questions.filter(
       (q) =>
         (status === 'all' || q.status === status) &&
-        (subject === 'all' || (q.subject_name || '—') === subject) &&
+        (subject === 'all' || subjectOf(q) === subject) &&
         (level === 'all' || q.difficulty === level),
     )
     if (sort === 'time') r = [...r].sort((a, b) => (b.time_seconds || 0) - (a.time_seconds || 0))
@@ -49,22 +55,20 @@ export default function QuestionWise({ questions, showGrid = false }) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
   const cur = Math.min(page, pages - 1)
   const visible = new Set(rows.slice(cur * PAGE, cur * PAGE + PAGE).map((q) => q.n))
-  const inSubject = subject === 'all' ? questions : questions.filter((q) => subjOf(q) === subject)
-  const count = (k) => inSubject.filter((q) => q.status === k).length
+  const counts = groups.get(subject) || groups.get('all') || { all: 0 }
+  const inRows = new Set(rows)
   const set = (fn) => (v) => { fn(v); setPage(0); setPicked(null) }
 
   // Clicking a grid cell shows that question in the table.
   const pick = (q) => {
-    const list = subject === 'all' ? questions : questions.filter((x) => subjOf(x) === subjOf(q))
+    const list = groups.get(subject === 'all' ? 'all' : subjectOf(q)).qs
     setStatus('all'); setLevel('all'); setSort('n')
     setPage(Math.floor(list.indexOf(q) / PAGE))
     setPicked(q.n)
     setTimeout(() => document.getElementById(`qrow-${q.n}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
   }
 
-  const grouped = subjects
-    .filter((name) => subject === 'all' || name === subject)
-    .map((name) => ({ name, qs: questions.filter((q) => subjOf(q) === name) }))
+  const grouped = subjects.filter((name) => subject === 'all' || name === subject).map((name) => ({ name, ...groups.get(name) }))
 
   return (
     <div className="space-y-5">
@@ -72,7 +76,7 @@ export default function QuestionWise({ questions, showGrid = false }) {
       {subjects.length > 1 && (
         <div className="-mx-5 flex gap-1 overflow-x-auto border-b border-slate-200 px-5 print:hidden">
           {[...subjects, 'all'].map((name) => {
-            const n = name === 'all' ? questions.length : questions.filter((q) => subjOf(q) === name).length
+            const n = groups.get(name).all
             const on = subject === name
             return (
               <button
@@ -97,7 +101,7 @@ export default function QuestionWise({ questions, showGrid = false }) {
               <p className="mb-1.5 text-xs font-medium text-slate-600">
                 {g.name}
                 <span className="ml-2 font-normal text-slate-400">
-                  {g.qs.filter((q) => q.status === 'correct').length} correct · {g.qs.filter((q) => q.status === 'wrong').length} wrong · {g.qs.filter((q) => q.status === 'skipped').length} skipped
+                  {g.correct} correct · {g.wrong} wrong · {g.skipped} skipped
                 </span>
               </p>
             )}
@@ -107,8 +111,8 @@ export default function QuestionWise({ questions, showGrid = false }) {
                   key={q.n}
                   type="button"
                   onClick={() => pick(q)}
-                  title={`Q${q.n}: ${STATUS[q.status]?.label} · ${secs(q.time_seconds)}`}
-                  className={`h-7 rounded text-[10px] font-semibold tabular-nums transition hover:ring-2 hover:ring-indigo-300 ${STATUS[q.status]?.cell || STATUS.unknown.cell} ${picked === q.n ? 'ring-2 ring-indigo-500' : ''}`}
+                  title={`Q${q.n}: ${statusOf(q.status).label} · ${secs(q.time_seconds)}`}
+                  className={`h-7 rounded text-[10px] font-semibold tabular-nums transition hover:ring-2 hover:ring-indigo-300 ${statusOf(q.status).cell} ${picked === q.n ? 'ring-2 ring-indigo-500' : ''}`}
                 >
                   {q.n}
                 </button>
@@ -121,21 +125,21 @@ export default function QuestionWise({ questions, showGrid = false }) {
 
       {/* filters */}
       <div className="flex flex-wrap items-center gap-2 print:hidden">
-        {[['all', `All ${inSubject.length}`], ['correct', `Correct ${count('correct')}`], ['wrong', `Wrong ${count('wrong')}`], ['skipped', `Not attempted ${count('skipped')}`]].map(([k, label]) => (
+        {STATUS_FILTERS.map(([k, label]) => (
           <button
             key={k}
             type="button"
             onClick={() => set(setStatus)(k)}
             className={`rounded-full border px-3 py-1 text-xs font-medium ${status === k ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
           >
-            {label}
+            {label} {counts[k] ?? 0}
           </button>
         ))}
         <div className="ml-auto flex flex-wrap gap-2">
           {levels.length > 1 && (
             <select className="input h-8 w-auto py-0 text-xs" value={level} onChange={(e) => set(setLevel)(e.target.value)}>
               <option value="all">All levels</option>
-              {levels.map((l) => <option key={l} value={l}>{LEVEL[l] || l}</option>)}
+              {levels.map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}
             </select>
           )}
           <select className="input h-8 w-auto py-0 text-xs" value={sort} onChange={(e) => set(setSort)(e.target.value)}>
@@ -157,16 +161,15 @@ export default function QuestionWise({ questions, showGrid = false }) {
           </thead>
           <tbody>
             {/* every row is rendered so print shows all; off-page rows are hidden on screen */}
-            {(rows.length ? rows : []).concat(questions.filter((q) => !rows.includes(q))).map((q) => {
-              const inFilter = rows.includes(q)
-              const show = inFilter && visible.has(q.n)
+            {[...rows, ...questions.filter((q) => !inRows.has(q))].map((q) => {
+              const show = inRows.has(q) && visible.has(q.n)
               return (
                 <tr key={q.n} id={`qrow-${q.n}`} className={`break-inside-avoid ${show ? '' : 'hidden print:table-row'} ${picked === q.n ? 'bg-indigo-50' : ''}`}>
                   <td className="td font-semibold text-slate-900">{q.n}</td>
-                  <td className="td">{q.subject_name || '—'}</td>
-                  <td className="td">{LEVEL[q.difficulty] || '—'}</td>
+                  <td className="td">{subjectOf(q)}</td>
+                  <td className="td">{levelLabel(q.difficulty)}</td>
                   <td className="td">{q.type === 'nat' ? 'Numerical' : 'MCQ'}</td>
-                  <td className="td"><Badge tone={STATUS[q.status]?.tone}>{STATUS[q.status]?.label}</Badge></td>
+                  <td className="td"><Badge tone={statusOf(q.status).tone}>{statusOf(q.status).label}</Badge></td>
                   <td className="td text-right tabular-nums">+{q.marks}{q.neg_marks ? ` / −${q.neg_marks}` : ''}</td>
                   <td className="td text-right font-semibold text-slate-900 tabular-nums">{q.awarded_label || '0'}</td>
                   <td className="td text-right tabular-nums">{secs(q.time_seconds)}</td>

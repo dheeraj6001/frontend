@@ -1,29 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { fmtMarks as fmt, fmtSecs as secs } from '../../utils/format'
+import { RESULTS, STATUS, levelLabel, statusOf } from '../reportMeta'
 
 // Charts for the exam report. Plain SVG/HTML, no chart library.
 // Status colours (correct / wrong / skipped) carry the result of a question;
 // the categorical slots (you / average / topper) carry identity.
-const C = {
-  correct: '#10b981',
-  wrong: '#ef4444',
-  skipped: '#cbd5e1',
-  you: '#257de0',
-  average: '#f47230',
-  topper: '#00b894',
-  accuracy: '#6a4ce2',
-  grid: '#e2e8f0',
-}
-
-const fmt = (v) => {
-  const n = Number(v) || 0
-  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
-}
-const secs = (s) => {
-  const v = Math.max(0, Math.round(Number(s) || 0))
-  const m = Math.floor(v / 60)
-  return m ? `${m}m ${String(v % 60).padStart(2, '0')}s` : `${v}s`
-}
-const STATUS_LABEL = { correct: 'Correct', wrong: 'Wrong', skipped: 'Not attempted', unknown: 'Unavailable' }
+// Status fills come from STATUS (reportMeta); these are the identity series.
+const C = { you: '#257de0', average: '#f47230', topper: '#00b894', accuracy: '#6a4ce2', grid: '#e2e8f0' }
+const color = (k) => statusOf(k).color
+const STATUS_LEGEND = RESULTS.map((k) => [STATUS[k].label, STATUS[k].color])
 
 // A small hover card positioned inside a `relative` parent.
 function Tip({ tip }) {
@@ -67,31 +52,32 @@ export function Legend({ items }) {
 export function AnswerDonut({ counts }) {
   const [tip, setTip] = useState(null)
   const total = counts.total || counts.correct + counts.wrong + counts.skipped || 0
-  const parts = ['correct', 'wrong', 'skipped'].map((k) => ({ k, v: counts[k] || 0 })).filter((p) => p.v > 0)
   const r = 50
   const circ = 2 * Math.PI * r
+  // Each segment's length and where it starts along the ring.
+  const parts = []
+  for (const k of RESULTS) {
+    const v = counts[k] || 0
+    if (!v) continue
+    const start = parts.length ? parts[parts.length - 1].start + parts[parts.length - 1].len : 0
+    parts.push({ k, v, len: (v / total) * circ, start })
+  }
   const gap = parts.length > 1 ? 2 : 0
-  let offset = 0
   return (
     <div data-chart className="relative flex flex-col items-center gap-3">
       <div className="relative size-44">
         <svg viewBox="0 0 120 120" className="size-full -rotate-90" role="img" aria-label={`Correct ${counts.correct}, wrong ${counts.wrong}, not attempted ${counts.skipped}`}>
           <circle cx="60" cy="60" r={r} fill="none" stroke="#f1f5f9" strokeWidth="14" />
-          {parts.map((p) => {
-            const len = (p.v / total) * circ
-            const seg = (
+          {parts.map((p) => (
               <circle
                 key={p.k}
-                cx="60" cy="60" r={r} fill="none" stroke={C[p.k]} strokeWidth="14"
-                strokeDasharray={`${Math.max(0, len - gap)} ${circ}`} strokeDashoffset={-offset}
+                cx="60" cy="60" r={r} fill="none" stroke={color(p.k)} strokeWidth="14"
+                strokeDasharray={`${Math.max(0, p.len - gap)} ${circ}`} strokeDashoffset={-p.start}
                 className="cursor-pointer transition-opacity hover:opacity-80"
-                onMouseMove={(e) => setTip(tipAt(e, { rows: [[STATUS_LABEL[p.k], `${p.v} (${Math.round((p.v / total) * 100)}%)`, C[p.k]]] }))}
+                onMouseMove={(e) => setTip(tipAt(e, { rows: [[statusOf(p.k).label, `${p.v} (${Math.round((p.v / total) * 100)}%)`, color(p.k)]] }))}
                 onMouseLeave={() => setTip(null)}
               />
-            )
-            offset += len
-            return seg
-          })}
+          ))}
         </svg>
         <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
           <div>
@@ -100,7 +86,7 @@ export function AnswerDonut({ counts }) {
           </div>
         </div>
       </div>
-      <Legend items={[[`Correct ${counts.correct}`, C.correct], [`Wrong ${counts.wrong}`, C.wrong], [`Not attempted ${counts.skipped}`, C.skipped]]} />
+      <Legend items={STATUS_LEGEND.map(([l, c], i) => [`${l} ${counts[RESULTS[i]]}`, c])} />
       <Tip tip={tip} />
     </div>
   )
@@ -110,12 +96,18 @@ export function AnswerDonut({ counts }) {
 // Cumulative marks after each question, with the pass mark as a reference.
 export function ScoreProgress({ questions, passScore, maxScore }) {
   const [hover, setHover] = useState(null)
-  if (!questions.length) return null
-  const pts = questions.reduce((acc, q) => {
-    const awarded = Number(q.awarded) || 0
-    const prev = acc.length ? acc[acc.length - 1].total : 0
-    return [...acc, { n: q.n, status: q.status, awarded, total: Math.round((prev + awarded) * 100) / 100 }]
-  }, [])
+  // Running total after each question; recomputed only when the data changes, not on hover.
+  const pts = useMemo(() => {
+    const out = []
+    let total = 0
+    for (const q of questions) {
+      const awarded = Number(q.awarded) || 0
+      total = Math.round((total + awarded) * 100) / 100
+      out.push({ n: q.n, status: q.status, awarded, total })
+    }
+    return out
+  }, [questions])
+  if (!pts.length) return null
   const W = 600
   const H = 220
   const P = { l: 36, r: 12, t: 12, b: 26 }
@@ -149,7 +141,7 @@ export function ScoreProgress({ questions, passScore, maxScore }) {
         {h && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={P.t} y2={H - P.b} stroke="#94a3b8" strokeWidth="1" />
-            <circle cx={x(hover)} cy={y(h.total)} r="5" fill={C[h.status] || C.you} stroke="#fff" strokeWidth="2" />
+            <circle cx={x(hover)} cy={y(h.total)} r="5" fill={color(h.status)} stroke="#fff" strokeWidth="2" />
           </g>
         )}
         {pts.map((p, i) => {
@@ -169,7 +161,7 @@ export function ScoreProgress({ questions, passScore, maxScore }) {
             y: 70,
             title: `After Q${h.n}`,
             rows: [
-              ['Result', STATUS_LABEL[h.status] || '—', C[h.status]],
+              ['Result', statusOf(h.status).label, color(h.status)],
               ['Marks on this question', h.awarded > 0 ? `+${fmt(h.awarded)}` : fmt(h.awarded)],
               ['Running score', fmt(h.total)],
             ],
@@ -206,10 +198,10 @@ export function TimeColumns({ questions, avg }) {
                 <div
                   key={q.n}
                   className="flex h-full min-w-0 flex-1 cursor-pointer items-end hover:opacity-80"
-                  onMouseMove={(e) => setTip(tipAt(e, { title: `Q${q.n}${q.subject_name ? ` · ${q.subject_name}` : ''}`, rows: [['Result', STATUS_LABEL[q.status] || '—', C[q.status]], ['Time', secs(v)]] }))}
+                  onMouseMove={(e) => setTip(tipAt(e, { title: `Q${q.n}${q.subject_name ? ` · ${q.subject_name}` : ''}`, rows: [['Result', statusOf(q.status).label, color(q.status)], ['Time', secs(v)]] }))}
                   onMouseLeave={() => setTip(null)}
                 >
-                  <div className="w-full rounded-t" style={{ height: `${Math.max(v ? 2 : 0, (v / max) * 100)}%`, background: C[q.status] || C.skipped }} />
+                  <div className="w-full rounded-t" style={{ height: `${Math.max(v ? 2 : 0, (v / max) * 100)}%`, background: color(q.status) }} />
                 </div>
               )
             })}
@@ -222,7 +214,7 @@ export function TimeColumns({ questions, avg }) {
         </div>
       </div>
       <div className="mt-3">
-        <Legend items={[['Correct', C.correct], ['Wrong', C.wrong], ['Not attempted', C.skipped]]} />
+        <Legend items={STATUS_LEGEND} />
       </div>
       <Tip tip={tip} />
     </div>
@@ -241,7 +233,7 @@ export function SubjectChart({ subjects, compare }) {
   ]
   return (
     <div data-chart className="relative space-y-4">
-      <Legend items={series.map(([l, c]) => [l, c])} />
+      <Legend items={series} />
       {subjects.map((s) => (
         <div key={s.id}>
           <p className="mb-1.5 text-sm font-medium text-slate-800">{s.name}</p>
@@ -272,19 +264,18 @@ export function SubjectChart({ subjects, compare }) {
 }
 
 // --------------------------------------------- result split by difficulty
-const LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
 export function DifficultyChart({ levels }) {
   const [tip, setTip] = useState(null)
   return (
     <div data-chart className="relative space-y-3">
       {levels.map((l) => (
         <div key={l.level} className="flex items-center gap-3 text-sm">
-          <span className="w-16 shrink-0 text-slate-700">{LEVEL[l.level] || l.level}</span>
+          <span className="w-16 shrink-0 text-slate-700">{levelLabel(l.level)}</span>
           <div className="flex h-5 flex-1 gap-0.5 overflow-hidden rounded">
-            {['correct', 'wrong', 'skipped'].map((k) => l[k] > 0 && (
+            {RESULTS.map((k) => l[k] > 0 && (
               <div
-                key={k} className="h-full cursor-pointer hover:opacity-80" style={{ flexGrow: l[k], background: C[k] }}
-                onMouseMove={(e) => setTip(tipAt(e, { title: `${LEVEL[l.level] || l.level} questions`, rows: [[STATUS_LABEL[k], `${l[k]} of ${l.total}`, C[k]]] }))}
+                key={k} className="h-full cursor-pointer hover:opacity-80" style={{ flexGrow: l[k], background: color(k) }}
+                onMouseMove={(e) => setTip(tipAt(e, { title: `${levelLabel(l.level)} questions`, rows: [[statusOf(k).label, `${l[k]} of ${l.total}`, color(k)]] }))}
                 onMouseLeave={() => setTip(null)}
               />
             ))}
@@ -292,7 +283,7 @@ export function DifficultyChart({ levels }) {
           <span className="w-24 shrink-0 text-right text-xs text-slate-600 tabular-nums">{l.accuracy == null ? '—' : `${l.accuracy}% accuracy`}</span>
         </div>
       ))}
-      <Legend items={[['Correct', C.correct], ['Wrong', C.wrong], ['Not attempted', C.skipped]]} />
+      <Legend items={STATUS_LEGEND} />
       <Tip tip={tip} />
     </div>
   )

@@ -12,18 +12,14 @@ import { fmtDateTime, plainText, plural, withIds } from '../lib/format'
 import { useDebounced, usePage, useSelection } from '../lib/hooks'
 import { contentOf } from '../lib/questions'
 import ScoreBar from '../components/ScoreBar'
+import { fmtMarks as marks, fmtSecs } from '../../utils/format'
 
 const API = '/api/admin/reports/'
 const PAGE_SIZE = 20
 const pctOf = (a) => (a.status === 'submitted' && a.max_score ? Math.max(0, Math.min(100, Math.round((a.score / a.max_score) * 100))) : null)
-const fmtMarks = (n) => (n == null ? '—' : Number.isInteger(Number(n)) ? String(n) : Number(n).toFixed(2).replace(/0+$/, ''))
-const fmtDuration = (sec) => {
-  const s = Math.round(Number(sec) || 0)
-  if (!s) return '—'
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  return h ? `${h}h ${m}m` : `${m}m ${s % 60}s`
-}
+// Empty values show as an em dash in the admin reports.
+const fmtMarks = (n) => (n == null ? '—' : marks(n))
+const fmtDuration = (sec) => (Math.round(Number(sec) || 0) ? fmtSecs(sec) : '—')
 
 export function ReportsPage() {
   const [text, setText] = useState('')

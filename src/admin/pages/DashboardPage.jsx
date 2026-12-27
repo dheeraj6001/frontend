@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { request } from '../api/client'
 import { useSession } from '../auth/auth'
 import Icon from '../components/Icon'
+import { hasFeature } from '../lib/features'
 
+// `page` is the section a card belongs to: cards of sections the institute doesn't have are left out,
+// and the first MAX_STATS of the rest are shown.
 // Each card reads only the `total` of a list endpoint (page size 1), so it is cheap.
 // Staff logins without a permission get 403 for that card, shown as "No access".
 const STATS = [
-  { key: 'students', label: 'Students', icon: 'students', tone: 'bg-blue-50 text-brand', path: '/api/admin/students/', query: { limit: 1 } },
-  { key: 'tests', label: 'Tests', icon: 'tests', tone: 'bg-green-50 text-green-600', path: '/api/admin/tests/', query: { size: 1 } },
-  { key: 'attempts', label: 'Test attempts', icon: 'attempts', tone: 'bg-amber-50 text-amber-500', path: '/api/admin/reports/', query: { size: 1 } },
-  { key: 'enquiries', label: 'Enquiries', icon: 'enquiry', tone: 'bg-pink-50 text-pink-600', path: '/api/admin/enquiry/', query: { size: 1 } },
+  { key: 'students', label: 'Students', icon: 'students', tone: 'bg-blue-50 text-brand', page: '/admin/students', path: '/api/admin/students/', query: { limit: 1 } },
+  { key: 'tests', label: 'Tests', icon: 'tests', tone: 'bg-green-50 text-green-600', page: '/admin/tests', path: '/api/admin/tests/', query: { size: 1 } },
+  { key: 'attempts', label: 'Test attempts', icon: 'attempts', tone: 'bg-amber-50 text-amber-500', page: '/admin/reports', path: '/api/admin/reports/', query: { size: 1 } },
+  { key: 'enquiries', label: 'Enquiries', icon: 'enquiry', tone: 'bg-pink-50 text-pink-600', path: '/api/admin/enquiry/', query: { size: 1 }, page: '/admin/enquiries' },
+  { key: 'books', label: 'Books', icon: 'books', tone: 'bg-purple-50 text-purple-600', page: '/admin/ebooks', path: '/api/admin/ebooks/', query: { limit: 1 } },
+  { key: 'videos', label: 'Videos', icon: 'videos', tone: 'bg-red-50 text-red-600', page: '/admin/videos', path: '/api/admin/videos/', query: { limit: 1 } },
 ]
+const MAX_STATS = 4
 
 const greeting = () => {
   const h = new Date().getHours()
@@ -124,6 +130,10 @@ function RecentEnquiries({ state }) {
 
 export default function DashboardPage() {
   const user = useSession()
+  const features = user?.features
+  const cards = useMemo(() => STATS.filter((s) => hasFeature(features, s.page)).slice(0, MAX_STATS), [features])
+  const showAttempts = hasFeature(features, '/admin/reports')
+  const showEnquiries = hasFeature(features, '/admin/enquiries')
   const [profile, setProfile] = useState(null)
   const [stats, setStats] = useState({})
   const [daily, setDaily] = useState(null)
@@ -135,13 +145,13 @@ export default function DashboardPage() {
     request('/api/admin/profile')
       .then((r) => setProfile(r?.profile ?? null))
       .catch(() => {})
-    const jobs = STATS.map((s) =>
+    const jobs = cards.map((s) =>
       settle(request(s.path, { query: s.query })).then((res) => setStats((prev) => ({ ...prev, [s.key]: res }))),
     )
-    jobs.push(settle(request('/api/admin/reports/stats/daily', { query: { days: 7 } })).then(setDaily))
-    jobs.push(settle(request('/api/admin/enquiry/', { query: { size: 5 } })).then(setRecent))
+    if (showAttempts) jobs.push(settle(request('/api/admin/reports/stats/daily', { query: { days: 7 } })).then(setDaily))
+    if (showEnquiries) jobs.push(settle(request('/api/admin/enquiry/', { query: { size: 5 } })).then(setRecent))
     Promise.all(jobs).then(() => setLoadedAt(new Date()))
-  }, [])
+  }, [cards, showAttempts, showEnquiries])
 
   useEffect(() => {
     fetchAll()
@@ -177,19 +187,25 @@ export default function DashboardPage() {
       </section>
 
       <section className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-        {STATS.map((s) => (
+        {cards.map((s) => (
           <StatCard key={s.key} stat={s} state={stats[s.key]} />
         ))}
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="Test attempts" hint="Last 7 days">
-          <AttemptsChart state={daily} />
-        </Panel>
-        <Panel title="Recent enquiries" hint="Latest 5">
-          <RecentEnquiries state={recent} />
-        </Panel>
-      </section>
+      {(showAttempts || showEnquiries) && (
+        <section className={`grid gap-4 ${showAttempts && showEnquiries ? 'xl:grid-cols-[1.4fr_1fr]' : ''}`}>
+          {showAttempts && (
+            <Panel title="Test attempts" hint="Last 7 days">
+              <AttemptsChart state={daily} />
+            </Panel>
+          )}
+          {showEnquiries && (
+            <Panel title="Recent enquiries" hint="Latest 5">
+              <RecentEnquiries state={recent} />
+            </Panel>
+          )}
+        </section>
+      )}
 
       {loadedAt && (
         <p className="text-right text-xs text-ink-2">

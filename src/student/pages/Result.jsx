@@ -5,7 +5,8 @@ import { getResult } from '../api'
 import AnswerMix from '../../components/AnswerMix'
 import Icon from '../../components/Icon'
 import { Badge, ErrorBox, Loading } from '../../components/Status'
-import { formatDate } from '../../utils/format'
+import { fmtMarks, fmtSecs, formatDate, pctText } from '../../utils/format'
+import { RESULTS, STATUS, levelLabel, statusOf, subjectOf } from '../reportMeta'
 import QuestionWise from '../components/QuestionWise'
 import { AnswerDonut, CompareColumns, DifficultyChart, ScoreProgress, SubjectChart, TimeColumns } from '../components/ReportCharts'
 
@@ -31,25 +32,10 @@ export function ScoreRing({ pct, label, sub, size = 'size-36' }) {
 }
 
 // ---------------------------------------------------------------- helpers
-const secs = (s) => {
-  if (s == null) return '—'
-  const v = Math.max(0, Math.round(s))
-  const h = Math.floor(v / 3600)
-  const m = Math.floor((v % 3600) / 60)
-  const r = v % 60
-  if (h) return `${h}h ${m}m`
-  return m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`
-}
-const pctText = (v) => (v == null ? '—' : `${v}%`)
 const num = (v) => Number(v) || 0
 
-const STATUS = {
-  correct: { label: 'Correct', tone: 'ok', dot: 'bg-emerald-500' },
-  wrong: { label: 'Wrong', tone: 'bad', dot: 'bg-red-500' },
-  skipped: { label: 'Not attempted', tone: 'slate', dot: 'bg-slate-300' },
-  unknown: { label: 'Unavailable', tone: 'slate', dot: 'bg-slate-200' },
-}
-const LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
+const TONE_CLASS = { ok: 'text-emerald-700 bg-emerald-50 border-emerald-200', bad: 'text-red-700 bg-red-50 border-red-200', warn: 'text-amber-800 bg-amber-50 border-amber-200', info: 'text-indigo-700 bg-indigo-50 border-indigo-200' }
+const TONE_ICON = { ok: 'checkCircle', bad: 'xCircle', warn: 'alert', info: 'lightbulb' }
 
 function Section({ title, subtitle, icon, children, className = '', action }) {
   return (
@@ -145,7 +131,7 @@ function insightsFor(d) {
     out.push(['warn', 'You ran close to the time limit with questions left: practise pacing across sections.'])
   const bs = t.by_status || {}
   if (bs.wrong?.avg_seconds && bs.correct?.avg_seconds && bs.wrong.avg_seconds > bs.correct.avg_seconds * 1.3)
-    out.push(['info', `You spent longer on questions you got wrong (${secs(bs.wrong.avg_seconds)}) than on ones you got right (${secs(bs.correct.avg_seconds)}).`])
+    out.push(['info', `You spent longer on questions you got wrong (${fmtSecs(bs.wrong.avg_seconds)}) than on ones you got right (${fmtSecs(bs.correct.avg_seconds)}).`])
   if (d.compare?.percentile != null) out.push(['info', `You scored at or above ${d.compare.percentile}% of candidates (percentile).`])
   return out
 }
@@ -168,8 +154,6 @@ export default function Result() {
   const questions = d.questions || []
   const insights = insightsFor(d)
   const reportNo = String(d.attempt_id || '').slice(-8).toUpperCase()
-  const toneFor = { ok: 'text-emerald-700 bg-emerald-50 border-emerald-200', bad: 'text-red-700 bg-red-50 border-red-200', warn: 'text-amber-800 bg-amber-50 border-amber-200', info: 'text-indigo-700 bg-indigo-50 border-indigo-200' }
-  const iconFor = { ok: 'checkCircle', bad: 'xCircle', warn: 'alert', info: 'lightbulb' }
 
   return (
     <div className="space-y-6 print:space-y-4">
@@ -241,7 +225,7 @@ export default function Result() {
         <Kpi label="Not attempted" value={d.counts.skipped} />
         <Kpi label="Marks gained" value={`+${d.marks?.positive ?? 0}`} tone="ok" />
         <Kpi label="Negative marks" value={num(d.marks?.negative) ? `−${d.marks.negative}` : '0'} tone={num(d.marks?.negative) ? 'bad' : 'slate'} />
-        <Kpi label="Avg time / question" value={secs(t.avg_per_question)} />
+        <Kpi label="Avg time / question" value={fmtSecs(t.avg_per_question)} />
       </div>
 
       {/* ---------- charts at a glance */}
@@ -263,9 +247,7 @@ export default function Result() {
             <div className="space-y-4">
               <CompareColumns you={d.score} average={cmp.average_score} top={cmp.top_score} max={maxScore} />
               <p className="text-sm text-slate-600">
-                {num(d.score) >= num(cmp.average_score)
-                  ? `You scored ${(num(d.score) - num(cmp.average_score)).toFixed(2).replace(/\.?0+$/, '')} marks above the average.`
-                  : `You scored ${(num(cmp.average_score) - num(d.score)).toFixed(2).replace(/\.?0+$/, '')} marks below the average.`}
+                {`You scored ${fmtMarks(Math.abs(num(d.score) - num(cmp.average_score)))} marks ${num(d.score) >= num(cmp.average_score) ? 'above' : 'below'} the average.`}
               </p>
             </div>
           ) : (
@@ -279,7 +261,7 @@ export default function Result() {
         <Section title="Answer analysis" subtitle="By result and by question difficulty" icon="target">
           <AnswerMix correct={d.counts.correct} wrong={d.counts.wrong} skipped={d.counts.skipped} className="h-3" />
           <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-600">
-            {['correct', 'wrong', 'skipped'].map((k) => (
+            {RESULTS.map((k) => (
               <span key={k} className="flex items-center gap-1.5">
                 <span className={`size-2.5 rounded-full ${STATUS[k].dot}`} /> {STATUS[k].label} {d.counts[k]}
               </span>
@@ -289,10 +271,7 @@ export default function Result() {
             <div className="mt-5">
               <p className="mb-3 text-xs font-medium tracking-wide text-slate-500 uppercase">Result by difficulty</p>
               <DifficultyChart levels={d.difficulty} />
-            </div>
-          )}
-          {d.difficulty?.length > 0 && (
-            <div className="mt-5 overflow-x-auto">
+              <div className="mt-5 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr><Th>Difficulty</Th><Th right>Questions</Th><Th right>Correct</Th><Th right>Wrong</Th><Th right>Skipped</Th><Th right>Accuracy</Th></tr>
@@ -300,11 +279,12 @@ export default function Result() {
                 <tbody>
                   {d.difficulty.map((l) => (
                     <tr key={l.level}>
-                      <Td strong>{LEVEL[l.level] || l.level}</Td><Td right>{l.total}</Td><Td right>{l.correct}</Td><Td right>{l.wrong}</Td><Td right>{l.skipped}</Td><Td right>{pctText(l.accuracy)}</Td>
+                      <Td strong>{levelLabel(l.level)}</Td><Td right>{l.total}</Td><Td right>{l.correct}</Td><Td right>{l.wrong}</Td><Td right>{l.skipped}</Td><Td right>{pctText(l.accuracy)}</Td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </Section>
@@ -335,7 +315,7 @@ export default function Result() {
                     <Td right>{s.total}</Td><Td right>{s.attempted}</Td><Td right>{s.correct}</Td><Td right>{s.wrong}</Td>
                     <Td right strong>{s.score}{s.max ? ` / ${s.max}` : ''}</Td>
                     <Td right>{pctText(s.pct)}</Td><Td right>{pctText(s.accuracy)}</Td>
-                    <Td right>{secs(s.time_seconds)}</Td><Td right>{secs(s.avg_time)}</Td>
+                    <Td right>{fmtSecs(s.time_seconds)}</Td><Td right>{fmtSecs(s.avg_time)}</Td>
                     {cmp && <><Td right>{s.others_avg ?? '—'}</Td><Td right>{s.top ?? '—'}</Td></>}
                   </tr>
                 ))}
@@ -346,7 +326,7 @@ export default function Result() {
       )}
 
       {/* ---------- time management */}
-      <Section title="Time management" subtitle={t.limit_seconds ? `${secs(t.spent_seconds)} used of ${secs(t.limit_seconds)}` : `${secs(t.spent_seconds)} used`} icon="clock">
+      <Section title="Time management" subtitle={t.limit_seconds ? `${fmtSecs(t.spent_seconds)} used of ${fmtSecs(t.limit_seconds)}` : `${fmtSecs(t.spent_seconds)} used`} icon="clock">
         {questions.length > 0 && (
           <div className="mb-6">
             <p className="mb-3 text-xs font-medium tracking-wide text-slate-500 uppercase">Time spent on each question</p>
@@ -359,15 +339,15 @@ export default function Result() {
               <Bar label="Time used" value={t.spent_seconds} max={t.limit_seconds} text={`${pctText(t.used_pct)} of the time limit`} color={t.used_pct >= 90 ? 'bg-amber-500' : 'bg-indigo-500'} />
             ) : null}
             <div className="grid grid-cols-3 gap-3">
-              {['correct', 'wrong', 'skipped'].map((k) => (
-                <Kpi key={k} label={`Avg on ${k === 'skipped' ? 'skipped' : k}`} value={secs(t.by_status?.[k]?.avg_seconds)} hint={`${t.by_status?.[k]?.count ?? 0} question${t.by_status?.[k]?.count === 1 ? '' : 's'}`} tone={k === 'correct' ? 'ok' : k === 'wrong' ? 'bad' : 'slate'} />
+              {RESULTS.map((k) => (
+                <Kpi key={k} label={`Avg on ${k}`} value={fmtSecs(t.by_status?.[k]?.avg_seconds)} hint={`${t.by_status?.[k]?.count ?? 0} question${t.by_status?.[k]?.count === 1 ? '' : 's'}`} tone={k === 'correct' ? 'ok' : k === 'wrong' ? 'bad' : 'slate'} />
               ))}
             </div>
             {subjects.length > 1 && (
               <div className="space-y-3">
                 <p className="text-xs font-medium tracking-wide text-slate-500 uppercase">Time by subject</p>
                 {subjects.map((s) => (
-                  <Bar key={s.id} label={s.name} value={s.time_seconds} max={Math.max(...subjects.map((x) => x.time_seconds), 1)} text={secs(s.time_seconds)} color="bg-violet-500" />
+                  <Bar key={s.id} label={s.name} value={s.time_seconds} max={Math.max(...subjects.map((x) => x.time_seconds), 1)} text={fmtSecs(s.time_seconds)} color="bg-violet-500" />
                 ))}
               </div>
             )}
@@ -379,9 +359,9 @@ export default function Result() {
                 {t.slowest.map((q) => (
                   <li key={q.n} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 font-semibold">{q.n}</span>
-                    <span className="min-w-0 flex-1 truncate text-slate-600">{q.subject_name || '—'}{q.difficulty ? ` · ${LEVEL[q.difficulty] || q.difficulty}` : ''}</span>
-                    <Badge tone={STATUS[q.status]?.tone}>{STATUS[q.status]?.label}</Badge>
-                    <span className="w-16 text-right font-semibold tabular-nums">{secs(q.time_seconds)}</span>
+                    <span className="min-w-0 flex-1 truncate text-slate-600">{subjectOf(q)}{q.difficulty ? ` · ${levelLabel(q.difficulty)}` : ''}</span>
+                    <Badge tone={statusOf(q.status).tone}>{statusOf(q.status).label}</Badge>
+                    <span className="w-16 text-right font-semibold tabular-nums">{fmtSecs(q.time_seconds)}</span>
                   </li>
                 ))}
               </ul>
@@ -397,8 +377,8 @@ export default function Result() {
         <Section title="Key insights" icon="lightbulb">
           <ul className="grid gap-2 sm:grid-cols-2">
             {insights.map(([tone, text], i) => (
-              <li key={i} className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${toneFor[tone]}`}>
-                <Icon name={iconFor[tone]} className="mt-0.5 size-4 shrink-0" />
+              <li key={i} className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${TONE_CLASS[tone]}`}>
+                <Icon name={TONE_ICON[tone]} className="mt-0.5 size-4 shrink-0" />
                 <span>{text}</span>
               </li>
             ))}

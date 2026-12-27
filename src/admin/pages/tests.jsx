@@ -768,7 +768,7 @@ export function TestDetailPage() {
           </div>
 
           {picked.length > 0 && (
-            <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-white px-3 py-2 text-sm shadow-md">
+            <div className="sticky top-18 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-white px-3 py-2 text-sm shadow-md">
               <b className="text-brand">{picked.length} selected</b>
               <Button size="sm" variant="danger" icon={Trash2} onClick={() => setModal({ removeMany: picked })}>Remove from test</Button>
               <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
@@ -837,7 +837,7 @@ export function TestDetailPage() {
           )}
         </div>
 
-        <aside className="grid content-start gap-4 xl:sticky xl:top-4">
+        <aside className="grid content-start gap-4 xl:sticky xl:top-20">
           <Card title="Settings" actions={<Button size="sm" variant="secondary" icon={Pencil} onClick={() => setModal('settings')}>Edit</Button>}>
             <InfoList
               items={[

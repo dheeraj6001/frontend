@@ -100,3 +100,13 @@ export const dbSchemaMarkdown = async ({ sample = 200, collection } = {}) => {
   const res = await request(`${SA}/db-schema/markdown`, { query: { sample, collection }, raw: true })
   return res.text()
 }
+
+// Recycle bin: soft-deleted documents (is_deleted: true) in every collection.
+export const recycleBin = {
+  summary: () => get('/recycle-bin/summary'),
+  items: (q) => get('/recycle-bin/items', q),
+  get: (collection, id) => get(`/recycle-bin/items/${enc(collection)}/${enc(id)}`).then((r) => r.result),
+  restore: (collection, ids) => send('POST', '/recycle-bin/restore', { collection, ids }),
+  purge: (collection, ids) => send('POST', '/recycle-bin/purge', { collection, ids }),
+  empty: (body) => send('POST', '/recycle-bin/empty', body),
+}

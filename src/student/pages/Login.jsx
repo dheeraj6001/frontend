@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
+import studentsPhoto from '../../assets/students-studying.jpg'
 import Icon from '../../components/Icon'
 import { Notice } from '../../components/Status'
 
@@ -10,47 +11,24 @@ const HIGHLIGHTS = [
   ['documents', 'Study material', 'Notes and PDFs from your packages'],
 ]
 
-// Decorative preview of a result card, so the brand panel shows what the student gets.
-function ResultPreview() {
-  const sections = [
-    ['Physics', 82, 'bg-sky-300'],
-    ['Chemistry', 68, 'bg-amber-300'],
-    ['Mathematics', 91, 'bg-emerald-300'],
-  ]
+// Photo of students studying, with small badges hinting at what the panel offers.
+function StudentPhoto() {
   return (
-    <div aria-hidden="true" className="relative">
-      <div className="rounded-2xl bg-white/10 p-5 ring-1 ring-white/15 backdrop-blur-md">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium tracking-wide text-indigo-200 uppercase">Full mock test · 3</p>
-            <p className="mt-1 text-sm font-semibold">Your result</p>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-300/30">
-            <Icon name="trophy" className="size-3.5" /> Top 8%
-          </span>
-        </div>
-        <div className="mt-5 flex items-center gap-5">
-          <div className="relative grid size-20 shrink-0 place-items-center rounded-full bg-[conic-gradient(white_0_80%,rgb(255_255_255/0.15)_80%_100%)]">
-            <div className="grid size-15 place-items-center rounded-full bg-indigo-800">
-              <span className="text-lg font-bold tabular-nums">80%</span>
-            </div>
-          </div>
-          <ul className="flex-1 space-y-2.5">
-            {sections.map(([name, pct, color]) => (
-              <li key={name}>
-                <div className="flex justify-between text-xs">
-                  <span className="text-indigo-100">{name}</span>
-                  <span className="font-semibold tabular-nums">{pct}%</span>
-                </div>
-                <div className="mt-1 h-1.5 rounded-full bg-white/15">
-                  <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-      <div className="absolute -right-4 -bottom-6 flex items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-slate-900 shadow-xl shadow-indigo-950/30">
+    <div className="relative">
+      <img
+        src={studentsPhoto}
+        alt="Students smiling and studying together with laptops"
+        width="1400"
+        height="933"
+        className="h-[clamp(10rem,calc(100vh-38.5rem),18rem)] w-full rounded-2xl object-cover object-[60%_35%] shadow-2xl ring-1 shadow-indigo-950/40 ring-white/20"
+      />
+      <span
+        aria-hidden="true"
+        className="absolute top-4 left-4 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-lg shadow-indigo-950/30"
+      >
+        <Icon name="trophy" className="size-3.5" /> Top 8%
+      </span>
+      <div aria-hidden="true" className="absolute -right-4 -bottom-6 flex items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-slate-900 shadow-xl shadow-indigo-950/30">
         <span className="grid size-8 place-items-center rounded-lg bg-indigo-100 text-indigo-600">
           <Icon name="clock" className="size-4" />
         </span>
@@ -119,7 +97,7 @@ export default function Login() {
             </h2>
           </div>
           <div className="mr-4">
-            <ResultPreview />
+            <StudentPhoto />
           </div>
           <ul className="grid grid-cols-3 gap-3">
             {HIGHLIGHTS.map(([icon, title, text]) => (

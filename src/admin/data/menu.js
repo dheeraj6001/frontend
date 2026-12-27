@@ -15,6 +15,7 @@ import {
   LifeBuoy,
   Megaphone,
   MessageCircle,
+  NotebookPen,
   Package,
   Palette,
   PenSquare,
@@ -29,19 +30,13 @@ import {
 } from 'lucide-react'
 
 // A section with more than one item shows as a collapsible parent (its icon) with the items as a submenu.
+// Each product a client can buy (tests, videos, books…) is a section of its own; pages whose module is
+// off for the institute are left out (lib/features.js). `area` groups single-page sections in the
+// "All pages" mega menu.
+const single = (area, to, icon, label) => ({ section: label, area, items: [{ to, icon, label }] })
+
 export const MENU = [
-  { section: '', items: [{ to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' }] },
-  {
-    section: 'Students',
-    icon: Users,
-    items: [
-      { to: '/admin/students', icon: Users, label: 'Students' },
-      { to: '/admin/idcards', icon: IdCard, label: 'ID cards' },
-      { to: '/admin/offline-exams', icon: BookCheck, label: 'Offline exams' },
-      { to: '/admin/certificates', icon: Award, label: 'Certificates' },
-    ],
-  },
-  { section: 'Attendance', items: [{ to: '/admin/attendance', icon: CalendarCheck, label: 'Attendance' }] },
+  single('General', '/admin/dashboard', LayoutDashboard, 'Dashboard'),
   {
     section: 'Tests',
     icon: FileText,
@@ -54,17 +49,23 @@ export const MENU = [
       { to: '/admin/ai/generate', icon: Sparkles, label: 'AI question generator' },
     ],
   },
-  { section: 'Packages', items: [{ to: '/admin/packages', icon: Package, label: 'Packages' }] },
+  single('Content', '/admin/videos', Video, 'Videos'),
+  single('Content', '/admin/ebooks', BookOpen, 'Books'),
+  single('Content', '/admin/documents', FolderOpen, 'Documents'),
+  single('Content', '/admin/packages', Package, 'Packages'),
+  single('Content', '/admin/categories', Tags, 'Categories'),
   {
-    section: 'Library',
-    icon: BookOpen,
+    section: 'Students',
+    icon: Users,
     items: [
-      { to: '/admin/ebooks', icon: BookOpen, label: 'Books' },
-      { to: '/admin/documents', icon: FolderOpen, label: 'Documents' },
-      { to: '/admin/videos', icon: Video, label: 'Videos' },
-      { to: '/admin/categories', icon: Tags, label: 'Categories' },
+      { to: '/admin/students', icon: Users, label: 'Students' },
+      { to: '/admin/idcards', icon: IdCard, label: 'ID cards' },
+      { to: '/admin/offline-exams', icon: BookCheck, label: 'Offline exams' },
+      { to: '/admin/certificates', icon: Award, label: 'Certificates' },
     ],
   },
+  single('General', '/admin/attendance', CalendarCheck, 'Attendance'),
+  single('General', '/admin/notebook', NotebookPen, 'Notebook'),
   {
     section: 'Business',
     icon: Wallet,

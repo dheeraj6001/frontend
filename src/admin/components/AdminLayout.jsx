@@ -7,6 +7,8 @@ import { logout, useSession } from '../auth/auth'
 import { MENU } from '../data/menu'
 import { visibleMenu } from '../lib/features'
 import BrandMark from './BrandMark'
+import GlobalSearch from './GlobalSearch'
+import MegaMenu from './MegaMenu'
 import NotificationBell from './NotificationBell'
 
 const navClass = ({ isActive }) =>
@@ -87,6 +89,7 @@ export default function AdminLayout() {
     navigate('/superadmin/institutes')
     switchBack()
   }
+  const menu = visibleMenu(MENU, user?.features)
   const [menuOpen, setMenuOpen] = useState(false) // small screens: drawer
   // Desktop: hide/show the side menu; remembered between visits.
   const [sideHidden, setSideHidden] = useState(() => localStorage.getItem(SIDE_KEY) === '1')
@@ -98,33 +101,81 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen">
-      {/* sidebar: slide-out drawer on small screens; on desktop a fixed column that slides away when hidden */}
-      <aside
-        className={
-          'fixed inset-y-0 left-0 z-30 flex w-68 flex-col border-r border-line bg-white shadow-2xl transition-transform duration-300 ease-in-out ' +
-          'lg:w-[260px] lg:shadow-none ' +
-          (menuOpen ? 'translate-x-0 ' : '-translate-x-full ') +
-          (sideHidden ? 'lg:-translate-x-full' : 'lg:translate-x-0')
-        }
-      >
-        <div className="flex items-center gap-2.5 px-5 pt-5 pb-4 text-lg font-bold">
+      {/* top bar: always across the full width, above the side menu and the page */}
+      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center gap-2.5 border-b border-line bg-white px-4 sm:gap-3.5 lg:pr-7 lg:pl-5">
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={menuOpen}
+          className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-2 hover:bg-page lg:hidden"
+        >
+          <MenuIcon className="size-5" />
+        </button>
+        {/* on desktop as wide as the side menu, so its button sits at the menu's edge */}
+        <div className="flex items-center gap-2.5 text-lg font-bold lg:w-[220px]">
           <BrandMark />
-          <span>
+          <span className="hidden whitespace-nowrap sm:inline">
             psofts <b className="text-brand">Admin</b>
           </span>
           <button
             type="button"
             onClick={toggleSide}
-            aria-label="Hide menu"
-            title="Hide menu"
+            aria-label={sideHidden ? 'Show menu' : 'Hide menu'}
+            title={sideHidden ? 'Show menu' : 'Hide menu'}
             className="ml-auto hidden size-8 place-items-center rounded-lg text-ink-2 hover:bg-page hover:text-ink lg:grid"
           >
-            <PanelLeftClose className="size-[18px]" />
+            {sideHidden ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
           </button>
         </div>
-        <nav className="flex-1 overflow-y-auto px-3 pb-4">
+        <MegaMenu menu={menu} />
+        <GlobalSearch menu={menu} />
+        {returnSession?.role === 'superadmin' && (
+          <button
+            type="button"
+            onClick={backToSuperadmin}
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-2.5 text-sm font-semibold text-ink-2 transition hover:border-brand/40 hover:text-brand sm:px-3.5"
+          >
+            <ArrowLeft className="size-4" />
+            <span className="hidden sm:inline">Back to Superadmin</span>
+          </button>
+        )}
+        <NotificationBell />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-linear-135 from-brand-light via-brand to-brand-dark text-sm font-bold text-white">
+            {initials(user?.name, user?.email)}
+          </div>
+          <div className="hidden min-w-0 leading-tight sm:grid">
+            <strong className="text-sm">{user?.name || 'Admin'}</strong>
+            <small className="truncate text-xs text-ink-2">
+              {user?.email}
+              {user?.isStaff ? ' · Staff' : ''}
+            </small>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={logout}
+          className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-2.5 text-sm font-semibold text-ink-2 transition hover:border-red-200 hover:text-red-600 sm:px-3.5"
+        >
+          <LogOut className="size-4" />
+          <span className="hidden sm:inline">Log out</span>
+        </button>
+      </header>
+
+      {menuOpen && <div className="fixed inset-0 z-20 bg-ink/35 lg:hidden" onClick={() => setMenuOpen(false)} />}
+      {/* sidebar: slide-out drawer on small screens; on desktop a fixed column that slides away when hidden */}
+      <aside
+        className={
+          'fixed top-16 bottom-0 left-0 z-20 flex w-68 flex-col border-r border-line bg-white shadow-2xl transition-transform duration-300 ease-in-out ' +
+          'lg:w-[260px] lg:shadow-none ' +
+          (menuOpen ? 'translate-x-0 ' : '-translate-x-full ') +
+          (sideHidden ? 'lg:-translate-x-full' : 'lg:translate-x-0')
+        }
+      >
+        <nav className="flex-1 overflow-y-auto px-3 py-4">
           <div className="grid gap-0.5">
-            {visibleMenu(MENU, user?.features).map((group) =>
+            {menu.map((group) =>
               group.items.length > 1 && group.section ? (
                 <MenuGroup key={group.section} group={group} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
               ) : (
@@ -144,62 +195,8 @@ export default function AdminLayout() {
           </button>
         </div>
       </aside>
-      {menuOpen && <div className="fixed inset-0 z-20 bg-ink/35 lg:hidden" onClick={() => setMenuOpen(false)} />}
 
-      <div className={'flex min-w-0 flex-col transition-[padding] duration-300 ease-in-out ' + (sideHidden ? 'lg:pl-0' : 'lg:pl-[260px]')}>
-        <header className="sticky top-0 z-10 flex h-16 items-center gap-3.5 border-b border-line bg-white/90 px-4 backdrop-blur lg:px-7">
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Open menu"
-            className="grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-page lg:hidden"
-          >
-            <MenuIcon className="size-5" />
-          </button>
-          {sideHidden && (
-            <button
-              type="button"
-              onClick={toggleSide}
-              aria-label="Show menu"
-              title="Show menu"
-              className="hidden size-9 place-items-center rounded-lg text-ink-2 hover:bg-page hover:text-ink lg:grid"
-            >
-              <PanelLeftOpen className="size-5" />
-            </button>
-          )}
-          <div className="flex-1" />
-          {returnSession?.role === 'superadmin' && (
-            <button
-              type="button"
-              onClick={backToSuperadmin}
-              className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-2.5 text-sm font-semibold text-ink-2 transition hover:border-brand/40 hover:text-brand sm:px-3.5"
-            >
-              <ArrowLeft className="size-4" />
-              <span className="hidden sm:inline">Back to Superadmin</span>
-            </button>
-          )}
-          <NotificationBell />
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="grid size-9 shrink-0 place-items-center rounded-full bg-linear-135 from-brand-light via-brand to-brand-dark text-sm font-bold text-white">
-              {initials(user?.name, user?.email)}
-            </div>
-            <div className="hidden min-w-0 leading-tight sm:grid">
-              <strong className="text-sm">{user?.name || 'Admin'}</strong>
-              <small className="truncate text-xs text-ink-2">
-                {user?.email}
-                {user?.isStaff ? ' · Staff' : ''}
-              </small>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-2.5 text-sm font-semibold text-ink-2 transition hover:border-red-200 hover:text-red-600 sm:px-3.5"
-          >
-            <LogOut className="size-4" />
-            <span className="hidden sm:inline">Log out</span>
-          </button>
-        </header>
+      <div className={'flex min-w-0 flex-col pt-16 transition-[padding] duration-300 ease-in-out ' + (sideHidden ? 'lg:pl-0' : 'lg:pl-[260px]')}>
         <main className="w-full max-w-7xl p-4 lg:p-7">
           <Outlet />
         </main>

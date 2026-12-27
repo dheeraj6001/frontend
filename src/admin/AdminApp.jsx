@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
-import { setUnauthorizedHandler } from './api/client'
-import { logout, useSession } from './auth/auth'
+import { getToken, setUnauthorizedHandler } from './api/client'
+import { logout, syncFeatures, useSession } from './auth/auth'
 import { MENU } from './data/menu'
 import { hasFeature, homePath } from './lib/features'
 import AdminLayout from './components/AdminLayout'
@@ -10,9 +10,11 @@ import { AttendancePage, AttendanceReportPage, AttendanceSessionPage } from './p
 import { BlogEditorPage, BlogPage, EnquiriesPage, FeesPage, InvoicesPage, MetaAdsPage } from './pages/business'
 import ChatPage from './pages/chat'
 import DashboardPage from './pages/DashboardPage'
-import { BookEditorPage, CategoriesPage, DocumentsPage, EbooksPage, PackageDetailPage, PackagesPage } from './pages/library'
+import { CategoriesPage } from './pages/categories'
+import { BookEditorPage, DocumentsPage, EbooksPage, PackageDetailPage, PackagesPage } from './pages/library'
 import { TopicsPage } from './pages/topics'
 import { VideosPage } from './pages/videos'
+import { NotebookPage } from './pages/notebook'
 import LoginPage from './pages/LoginPage'
 import { SettingsPage, SupportPage, ThemeCustomizePage, ThemeSectionsPage, ThemesPage, TicketDetailPage, UsersPage } from './pages/settings'
 import {
@@ -81,6 +83,8 @@ const PAGES = [
   ['/admin/documents', <DocumentsPage />],
   ['/admin/videos', <VideosPage />],
   ['/admin/categories', <CategoriesPage />],
+  // Notebook
+  ['/admin/notebook', <NotebookPage />],
   // Business
   ['/admin/fees', <FeesPage />],
   ['/admin/invoices', <InvoicesPage />],
@@ -104,7 +108,17 @@ const PAGES = [
 function RequireAuth({ children }) {
   const user = useSession()
   const location = useLocation()
+  const token = getToken() // useSession re-renders whenever it changes
+  useEffect(() => {
+    if (!token) return undefined
+    syncFeatures()
+    const onVisible = () => document.visibilityState === 'visible' && syncFeatures()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [token])
   if (!user) return <Navigate to="/admin/login" replace state={{ from: location.pathname }} />
+  // Wait for the institute's modules, so switched-off sections never flash up.
+  if (!user.featuresReady) return <div className="grid min-h-screen place-items-center text-sm text-ink-2">Loading…</div>
   return children
 }
 

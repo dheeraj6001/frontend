@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 
 import { subscribeSession } from '../../api/client'
 import { getToken, request, setToken } from '../api/client'
+import { featuresOfModules } from '../lib/features'
 
 /** Reads a JWT's claims without verifying it (the backend verifies it on every call). */
 function claimsOf(token) {
@@ -41,6 +42,31 @@ function storedFeatures() {
   }
 }
 
+// The institute's enabled pages as last answered by the backend, for one token. null = not restricted.
+let synced = { token: null, features: null }
+
+/**
+ * Asks the backend which modules the institute has now. Works for every way of getting a session
+ * (sign-in, "open admin as", a page reload), and picks up changes the superadmin makes meanwhile.
+ * If it can't be asked, nothing is hidden: the backend refuses switched-off modules anyway.
+ */
+export async function syncFeatures() {
+  const token = getToken()
+  if (!token) return
+  let features = null
+  try {
+    const { modules } = await request('/api/admin/profile')
+    if (Array.isArray(modules)) features = featuresOfModules(modules)
+  } catch {
+    if (synced.token === token) return // keep what we knew
+  }
+  if (getToken() !== token) return // signed out or switched meanwhile
+  if (synced.token === token && JSON.stringify(synced.features) === JSON.stringify(features)) return
+  synced = { token, features }
+  cachedToken = undefined // rebuild currentUser()
+  notify()
+}
+
 let cachedToken
 let cachedUser = null
 
@@ -60,7 +86,8 @@ export function currentUser() {
         email: c.email || '',
         isStaff: !!c.staff_id,
         permissions: Array.isArray(c.permissions) ? c.permissions : [],
-        features: Array.isArray(c.features) ? c.features : storedFeatures(),
+        features: (synced.token === token && synced.features) || (Array.isArray(c.features) ? c.features : storedFeatures()),
+        featuresReady: synced.token === token, // false until syncFeatures() has answered once
         expiresAt: typeof c.exp === 'number' ? c.exp * 1000 : null,
       }
     }

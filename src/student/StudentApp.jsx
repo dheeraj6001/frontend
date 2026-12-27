@@ -26,9 +26,9 @@ const NAV = [
   {
     section: 'Learn',
     items: [
-      { to: '/student/tests', label: 'My tests', icon: 'tests' },
-      { to: '/student/reports', label: 'My reports', icon: 'results', match: ['/student/reports', '/student/results', '/student/solution'] },
-      { to: '/student/bookmarks', label: 'Bookmarks', icon: 'bookmark' },
+      { to: '/student/tests', label: 'My tests', icon: 'tests', module: 'tests' },
+      { to: '/student/reports', label: 'My reports', icon: 'results', match: ['/student/reports', '/student/results', '/student/solution'], module: 'tests' },
+      { to: '/student/bookmarks', label: 'Bookmarks', icon: 'bookmark', module: 'tests' },
       { to: '/student/books', label: 'Books', icon: 'book', module: 'ebooks' },
     ],
   },

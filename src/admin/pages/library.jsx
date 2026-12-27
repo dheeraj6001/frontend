@@ -1,15 +1,16 @@
 // Packages, books, documents and categories.
 // Backend: packageController.py (/api/admin/packages), ebookController.py (/api/admin/ebooks),
 // miscController.py (/api/admin/misc: documents, category, courses, subjects).
-import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Package, Pencil, Plus, Send, Settings, Tags, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Package, Pencil, Plus, Send, Settings, Trash2, Upload, UserPlus, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { openFile, request } from '../api/client'
-import { useSession } from '../auth/auth'
 import { useApi } from '../api/useApi'
+import { BookCover, BookDetails, BookPrice, EmptyShelf, MarkedCover } from '../components/books'
+import { CategoryChips, CategoryIndex, CategoryPath } from '../components/categoryBrowse'
+import { CategoryModal, DeleteCategoryModal, TreeCategorySelect } from '../components/categoryForms'
 import { ConfirmModal, DetailState, FileField, FormModal, LoadError, PageNotice, PickModal } from '../components/dialogs'
-import RichText from '../components/RichText'
 import {
   Badge,
   Button,
@@ -25,8 +26,7 @@ import {
   SearchInput,
   Segmented,
   Select,
-  StatCard,
-  StatGrid,
+  SidePanel,
   StatusBadge,
   Table,
   Textarea,
@@ -34,7 +34,9 @@ import {
   cx,
 } from '../components/ui'
 import { fmtDate, idOf, money, plural, truthyStatus, withIds } from '../lib/format'
+import { BOOKS_TREE, isWithin, leafOf } from '../lib/categoryTree'
 import { useDebounced, usePage, useSelection } from '../lib/hooks'
+import { useCategoryTree } from '../lib/useCategoryTree'
 
 const PKG = '/api/admin/packages/'
 const CAT = '/api/admin/misc/category'
@@ -795,79 +797,6 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 /* ================= Books ================= */
 const BOOKS = '/api/admin/ebooks/'
 
-/** Book categories: the list kept on the Categories page (category_type "ebooks") plus any name already used on a book.
- *  A book stores the category name itself, so these are names, not ids. */
-const BOOK_CAT = 'ebooks'
-function useBookCategories(source) {
-  const managed = useCategories(BOOK_CAT)
-  const used = useApi(`${BOOKS}categories`, { source }).stale?.categories ?? []
-  const names = [...new Set([...managed.rows.filter((c) => truthyStatus(c.status)).map((c) => String(c.title || '').trim()), ...used])].filter(Boolean).sort((a, b) => a.localeCompare(b))
-  return { names, reload: managed.res.reload }
-}
-
-async function createBookCategory(name, existing) {
-  const title = name.trim()
-  if (!title) throw new Error('Enter a category name.')
-  const hit = existing.find((n) => n.toLowerCase() === title.toLowerCase())
-  if (hit) return hit
-  await request(CAT, { method: 'POST', body: { title, category_type: BOOK_CAT, status: '1' } })
-  return title
-}
-
-function BookCategorySelect({ names, value, onChange, onCreated }) {
-  const [adding, setAdding] = useState(false)
-  const [name, setName] = useState('')
-  const [error, setError] = useState('')
-  const options = value && !names.includes(value) ? [value, ...names] : names
-  async function add() {
-    try {
-      const v = await createBookCategory(name, names)
-      onCreated?.()
-      onChange(v)
-      setAdding(false)
-      setName('')
-      setError('')
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-  return (
-    <div className="grid gap-1.5">
-      {adding ? (
-        <div className="flex gap-2">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New category name" autoFocus onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
-          <Button variant="secondary" onClick={add}>Add</Button>
-          <Button variant="ghost" onClick={() => { setAdding(false); setError('') }}>Cancel</Button>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <Select value={value} onChange={(e) => onChange(e.target.value)} options={[{ value: '', label: 'Other (no category)' }, ...options.map((c) => ({ value: c, label: c }))]} />
-          <Button variant="secondary" icon={Plus} onClick={() => setAdding(true)}>New</Button>
-        </div>
-      )}
-      {error && <span className="text-xs text-red-600">{error}</span>}
-    </div>
-  )
-}
-
-function NewBookCategoryModal({ names, onClose, onSaved }) {
-  const [name, setName] = useState('')
-  return (
-    <FormModal
-      title="New book category"
-      submitLabel="Create category"
-      onClose={onClose}
-      onSubmit={async () => {
-        if (names.some((n) => n.toLowerCase() === name.trim().toLowerCase())) throw new Error(`"${name.trim()}" already exists.`)
-        await createBookCategory(name, names)
-        onSaved(`Category "${name.trim()}" created. Pick it when you add or edit a book.`)
-      }}
-    >
-      <Field label="Category name" required><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Physics" autoFocus /></Field>
-    </FormModal>
-  )
-}
-
 const blankBook = {
   title: '', subtitle: '', author: '', category: '', status: 'draft', slug: '', description: '', cover_image: '', file_url: '',
   // book-store details
@@ -938,20 +867,62 @@ function TagsInput({ value, onChange, placeholder }) {
 
 const Counter = ({ value, max }) => <span className={cx('tabular-nums', value.length > max && 'text-amber-600')}>{value.length}/{max}</span>
 
+const BOOK_TABS = [['basics', 'Basics'], ['files', 'Cover & sample'], ['price', 'Price & publish'], ['more', 'More details'], ['seo', 'Google listing']]
+
+/** Tab row under a side panel's title. */
+function PanelTabs({ tabs, value, onChange }) {
+  function onKey(e) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const [next] = tabs[(tabs.findIndex(([id]) => id === value) + step + tabs.length) % tabs.length]
+    onChange(next)
+    document.getElementById(`panel-tab-${next}`)?.focus()
+  }
+  return (
+    <div role="tablist" aria-label="Book form" onKeyDown={onKey} className="flex shrink-0 gap-5 overflow-x-auto border-b border-line bg-white px-4 sm:px-5">
+      {tabs.map(([id, label]) => (
+        <button key={id} id={`panel-tab-${id}`} type="button" role="tab" aria-selected={value === id} aria-controls={`panel-${id}`} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} className={cx('shrink-0 border-b-2 py-3 text-sm font-semibold transition', value === id ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink')}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const PanelTab = ({ id, value, children }) => <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`panel-tab-${id}`} hidden={value !== id} className="space-y-4">{children}</div>
+
 /** Add / edit one book on its own page: /ebooks/new and /ebooks/:id */
 export function BookEditorPage() {
   const { id } = useParams()
+  return <BookEditor id={id} />
+}
+
+/** The book form. With `panel` it opens in a side panel: {onClose, onSaved(message)}. */
+function BookEditor({ id, panel }) {
   const navigate = useNavigate()
   const res = useApi(id ? `${BOOKS}${id}` : null)
   const loaded = id ? res.data?.results ?? res.stale?.results : null
-  const { names: categories, reload: reloadCategories } = useBookCategories('mine')
+  const { names: categories, reload: reloadCategories } = useCategoryTree(BOOKS_TREE)
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
-  const [confirm, setConfirm] = useState(false)
+  const [confirm, setConfirm] = useState(false) // delete (page) or discard (panel)
+  const [tab, setTab] = useState('basics') // panel only
+  if (id && !loaded && panel) {
+    return (
+      <>
+        <SidePanel title="Edit book" onClose={panel.onClose}>
+          {res.error ? <LoadError res={res} what="this book" /> : <p role="status" className="py-16 text-center text-sm text-ink-2">Loading book…</p>}
+        </SidePanel>
+        {null}
+      </>
+    )
+  }
   if (id && !loaded) return <DetailState res={res} back={{ to: '/admin/ebooks', label: 'Books' }} what="this book" />
   const f = edit ?? bookForm(loaded)
-  const setVal = (k, v) => setEdit({ ...f, [k]: v })
+  // From the latest values, not `f`: an upload can finish after other fields were edited.
+  const setVal = (k, v) => setEdit((cur) => ({ ...(cur ?? bookForm(loaded)), [k]: v }))
   const set = (k) => (e) => setVal(k, e.target.value)
 
   const price = f.price === '' ? null : Number(f.price)
@@ -961,10 +932,18 @@ export function BookEditorPage() {
 
   async function save(e) {
     e?.preventDefault()
-    if (!f.title.trim()) return setNotice({ tone: 'error', text: 'Enter a title.' })
-    if (!f.file_url) return setNotice({ tone: 'error', text: 'Upload the book file.' })
-    if (mrp != null && price != null && mrp < price) return setNotice({ tone: 'error', text: "MRP can't be lower than the selling price." })
-    if (f.isbn && !/^[0-9Xx-]{10,17}$/.test(f.isbn.trim())) return setNotice({ tone: 'error', text: 'ISBN should be 10 or 13 digits (dashes allowed).' })
+    const fail = (tab, text) => {
+      setTab(tab)
+      setNotice({ tone: 'error', text })
+    }
+    const bad = (k, min, max) => f[k] !== '' && !(Number(f[k]) >= min && Number(f[k]) <= max)
+    if (!f.file_url) return fail('basics', 'Upload the book file.')
+    if (!f.title.trim()) return fail('basics', 'Enter a title.')
+    if (bad('price', 0, Infinity) || bad('mrp', 0, Infinity)) return fail('price', "A price can't be below 0.")
+    if (mrp != null && price != null && mrp < price) return fail('price', "MRP can't be lower than the selling price.")
+    if (f.isbn && !/^[0-9Xx-]{10,17}$/.test(f.isbn.trim())) return fail('more', 'ISBN should be 10 or 13 digits (dashes allowed).')
+    if (bad('published_year', 1900, 2100)) return fail('more', 'Year published should be between 1900 and 2100.')
+    if (bad('pages', 0, Infinity) || !Number.isInteger(Number(f.pages))) return fail('more', 'Pages should be a whole number.')
     setBusy(true)
     setNotice(null)
     const body = {
@@ -977,18 +956,171 @@ export function BookEditorPage() {
     try {
       if (id) {
         await request(`${BOOKS}${id}`, { method: 'PUT', body })
+        if (panel) return panel.onSaved('Book saved.')
         setEdit(null)
         res.reload()
         setNotice({ tone: 'success', text: 'Book saved.' })
       } else {
         await request(BOOKS, { method: 'POST', body })
-        navigate('/admin/ebooks', { replace: true, state: { notice: 'Book added.' } })
+        const text = f.status === 'published' ? 'Book added.' : 'Book added as a draft. Publish it when students should see it.'
+        if (panel) return panel.onSaved(text)
+        navigate('/admin/ebooks', { replace: true, state: { notice: text } })
       }
     } catch (err) {
       setNotice({ tone: 'error', text: err.message })
     } finally {
       setBusy(false)
     }
+  }
+
+  const titleField = <Field label="Title" required className="sm:col-span-2"><Input value={f.title} onChange={set('title')} placeholder="Book title" /></Field>
+  const subtitleField = <Field label="Subtitle" className="sm:col-span-2"><Input value={f.subtitle} onChange={set('subtitle')} placeholder="e.g. Complete theory with 2000+ solved problems" /></Field>
+  const authorField = <Field label="Author"><Input value={f.author} onChange={set('author')} placeholder="e.g. Jane Doe" /></Field>
+  const categoryField = <Field label="Category"><TreeCategorySelect kind={BOOKS_TREE} names={categories} value={f.category} onChange={(v) => setVal('category', v)} onCreated={reloadCategories} /></Field>
+  const tagsField = <Field label="Tags" hint="Help students find it in search. Press Enter after each." className="sm:col-span-2"><TagsInput value={f.tags} onChange={(v) => setVal('tags', v)} placeholder="e.g. JEE, Physics, Mechanics" /></Field>
+  const fileField = <Field label="Book file" required hint="PDF, up to 5 MB"><FileField endpoint={`${BOOKS}upload`} accept=".pdf,application/pdf" image={false} value={f.file_url} onChange={(url) => setVal('file_url', url)} label="Upload file" /></Field>
+  const sampleField = <Field label="Free sample" hint="A few pages anyone can read before buying (PDF, up to 5 MB)"><FileField endpoint={`${BOOKS}upload`} accept=".pdf,application/pdf" image={false} value={f.sample_url} onChange={(url) => setVal('sample_url', url)} label="Upload sample" /></Field>
+  const coverField = <Field label="Cover image" hint="JPG or PNG, 3:4, up to 5 MB"><FileField endpoint={`${BOOKS}upload`} accept="image/png,image/jpeg" value={f.cover_image} onChange={(url) => setVal('cover_image', url)} /></Field>
+  const publicationFields = (
+    <div className="grid gap-4 sm:grid-cols-3">
+      <Field label="ISBN"><Input value={f.isbn} onChange={set('isbn')} placeholder="978-93-xxxx-xxx-x" /></Field>
+      <Field label="Publisher"><Input value={f.publisher} onChange={set('publisher')} placeholder="Publisher name" /></Field>
+      <Field label="Edition"><Input value={f.edition} onChange={set('edition')} placeholder="e.g. 3rd edition" /></Field>
+      <Field label="Language">
+        <Input list="book-languages" value={f.language} onChange={set('language')} placeholder="e.g. English" />
+        <datalist id="book-languages">{BOOK_LANGUAGES.map((l) => <option key={l} value={l} />)}</datalist>
+      </Field>
+      <Field label="Year published"><Input type="number" min="1900" max="2100" value={f.published_year} onChange={set('published_year')} placeholder="e.g. 2026" /></Field>
+      <Field label="Pages"><Input type="number" min="0" value={f.pages} onChange={set('pages')} placeholder="e.g. 420" /></Field>
+    </div>
+  )
+  const description = (rows) => <Field label="Description" hint="Shown on the book page" className="sm:col-span-2"><Textarea rows={rows} value={f.description} onChange={set('description')} placeholder="What the book covers and who it is for" /></Field>
+  const contents = (rows) => <Field label="Table of contents" hint="One chapter per line" className="sm:col-span-2"><Textarea rows={rows} value={f.table_of_contents} onChange={set('table_of_contents')} placeholder={'1. Units and measurement\n2. Kinematics\n3. Laws of motion'} /></Field>
+  const detailsCard = (
+    <EditorCard title="Book details">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {titleField}
+        {subtitleField}
+        {authorField}
+        {categoryField}
+        {description(6)}
+        {tagsField}
+        {contents(6)}
+      </div>
+    </EditorCard>
+  )
+  const publicationCard = (
+    <EditorCard title="Publication details">
+      {publicationFields}
+    </EditorCard>
+  )
+  const seoCard = (
+    <EditorCard title="Search engine listing" sub="How the book page looks on Google. Left blank, the title and description are used.">
+      <div className="mb-4 rounded-xl border border-line bg-page px-4 py-3">
+        <div className="truncate text-xs text-emerald-700">…/books/{slugPreview}</div>
+        <div className="truncate text-[15px] font-semibold text-blue-700">{f.meta_title || f.title || 'Book title'}</div>
+        <div className="line-clamp-2 text-xs text-ink-2">{f.meta_description || f.description || 'Book description shows here.'}</div>
+      </div>
+      <div className="grid gap-4">
+        <Field label="Page URL (slug)" hint="Auto-generated from the title if left blank"><Input value={f.slug} onChange={set('slug')} placeholder={slugPreview} /></Field>
+        <Field label={<span className="flex justify-between">Meta title <Counter value={f.meta_title} max={60} /></span>}><Input value={f.meta_title} onChange={set('meta_title')} placeholder={f.title || 'Book title'} /></Field>
+        <Field label={<span className="flex justify-between">Meta description <Counter value={f.meta_description} max={160} /></span>}><Textarea rows={3} value={f.meta_description} onChange={set('meta_description')} placeholder="One or two sentences for search results" /></Field>
+      </div>
+    </EditorCard>
+  )
+  const previewCard = (
+    <EditorCard title="Store preview">
+      <div className="flex gap-3">
+        <div className={cx('relative grid aspect-[3/4] w-24 shrink-0 place-items-center overflow-hidden rounded-lg p-2 text-center shadow', !f.cover_image && `bg-linear-135 ${gradientFor(id || 'new')}`)}>
+          {f.cover_image ? <img src={f.cover_image} alt="" className="absolute inset-0 size-full object-cover" /> : <span className="text-[11px] font-bold text-white">{f.title || 'Cover'}</span>}
+          {f.badge && <span className="absolute top-1 left-1 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-ink">{f.badge}</span>}
+        </div>
+        <div className="min-w-0 text-sm">
+          <div className="line-clamp-2 font-bold">{f.title || 'Book title'}</div>
+          {f.author && <div className="truncate text-xs text-ink-2">by {f.author}</div>}
+          <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
+            {price ? <b className="text-base">₹{price}</b> : <b className="text-base text-emerald-600">Free</b>}
+            {off > 0 && <><s className="text-xs text-ink-2">₹{mrp}</s><span className="text-xs font-semibold text-emerald-600">{off}% off</span></>}
+          </div>
+          <div className="mt-1 text-xs text-ink-2">{[f.language, f.pages && `${f.pages} pages`, f.edition].filter(Boolean).join(' · ')}</div>
+        </div>
+      </div>
+    </EditorCard>
+  )
+  const publishCard = (
+    <EditorCard title="Publish">
+      <div className="grid gap-4">
+        <Field label="Status"><Select value={f.status} onChange={set('status')} options={[{ value: 'draft', label: 'Draft (hidden from the store)' }, { value: 'published', label: 'Published' }]} /></Field>
+        <Field label="Badge" hint="Ribbon on the book cover"><Select value={f.badge} onChange={set('badge')} options={BOOK_BADGES} /></Field>
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" checked={f.featured} onChange={(e) => setVal('featured', e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+          <span><b>Featured book</b><br /><span className="text-xs text-ink-2">Show it first on the store home page.</span></span>
+        </label>
+      </div>
+    </EditorCard>
+  )
+  const pricingCard = (
+    <EditorCard title="Pricing" sub="Leave the price empty for a free book.">
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Selling price"><div className="relative"><span className={rupeeCls}>₹</span><Input type="number" min="0" step="any" value={f.price} onChange={set('price')} placeholder="Free" className="pl-7" /></div></Field>
+        <Field label="MRP"><div className="relative"><span className={rupeeCls}>₹</span><Input type="number" min="0" step="any" value={f.mrp} onChange={set('mrp')} placeholder="Optional" className="pl-7" /></div></Field>
+      </div>
+      {off > 0 && <p className="mt-2 text-xs font-semibold text-emerald-600">Students see {off}% off.</p>}
+      {mrp != null && price != null && mrp < price && <p className="mt-2 text-xs font-semibold text-red-600">MRP is lower than the selling price.</p>}
+    </EditorCard>
+  )
+  const filesCard = (
+    <EditorCard title="Files">
+      <div className="grid gap-4">
+        {fileField}
+        {sampleField}
+        {coverField}
+      </div>
+    </EditorCard>
+  )
+
+  if (panel) {
+    const dirty = JSON.stringify(f) !== JSON.stringify(bookForm(loaded))
+    const close = () => !busy && (dirty ? setConfirm(true) : panel.onClose())
+    return (
+      <>
+        <SidePanel
+          title={id ? 'Edit book' : 'Add book'}
+          subtitle={id ? loaded.title : 'Upload a book and fill in what the store shows.'}
+          onClose={close}
+          top={
+            <>
+              <PanelTabs tabs={BOOK_TABS} value={tab} onChange={setTab} />
+              {notice && <div className="px-4 pt-4 sm:px-5 [&>*]:mb-0"><PageNotice notice={notice} onClose={() => setNotice(null)} /></div>}
+            </>
+          }
+          footer={
+            <>
+              <Button variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
+              <Button type="submit" form="book-form" disabled={busy}>{busy ? 'Saving…' : id ? 'Save changes' : 'Add book'}</Button>
+            </>
+          }
+        >
+          {/* Every tab stays mounted, so an upload or half-typed tag survives switching. */}
+          <form id="book-form" onSubmit={save} noValidate>
+            <PanelTab id="basics" value={tab}>
+              <Card><div className="grid gap-4 sm:grid-cols-2"><div className="sm:col-span-2">{fileField}</div>{titleField}{authorField}{categoryField}{description(4)}</div></Card>
+            </PanelTab>
+            <PanelTab id="files" value={tab}>
+              <Card><div className="grid gap-5">{coverField}{sampleField}</div></Card>
+            </PanelTab>
+            <PanelTab id="price" value={tab}>{pricingCard}{publishCard}</PanelTab>
+            <PanelTab id="more" value={tab}>
+              <Card><div className="grid gap-4 sm:grid-cols-2 sm:[&>*]:col-span-2">{subtitleField}{publicationFields}{tagsField}{contents(3)}</div></Card>
+            </PanelTab>
+            <PanelTab id="seo" value={tab}>{seoCard}</PanelTab>
+          </form>
+        </SidePanel>
+        {confirm && (
+          <ConfirmModal title={id ? 'Discard your changes?' : 'Discard this book?'} message={id ? 'The book stays as it was.' : 'What you filled in will be lost.'} confirmLabel="Discard" onConfirm={panel.onClose} onClose={() => setConfirm(false)} />
+        )}
+      </>
+    )
   }
 
   return (
@@ -1009,92 +1141,16 @@ export function BookEditorPage() {
       <PageNotice notice={notice} onClose={() => setNotice(null)} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="grid content-start gap-5">
-          <EditorCard title="Book details">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Title" required className="sm:col-span-2"><Input value={f.title} onChange={set('title')} placeholder="Book title" /></Field>
-              <Field label="Subtitle" className="sm:col-span-2"><Input value={f.subtitle} onChange={set('subtitle')} placeholder="e.g. Complete theory with 2000+ solved problems" /></Field>
-              <Field label="Author"><Input value={f.author} onChange={set('author')} placeholder="e.g. Jane Doe" /></Field>
-              <Field label="Category"><BookCategorySelect names={categories} value={f.category} onChange={(v) => setVal('category', v)} onCreated={reloadCategories} /></Field>
-              <Field label="Description" hint="Shown on the book page" className="sm:col-span-2"><Textarea rows={6} value={f.description} onChange={set('description')} placeholder="What the book covers and who it is for" /></Field>
-              <Field label="Tags" hint="Help students find it in search. Press Enter after each." className="sm:col-span-2"><TagsInput value={f.tags} onChange={(v) => setVal('tags', v)} placeholder="e.g. JEE, Physics, Mechanics" /></Field>
-              <Field label="Table of contents" hint="One chapter per line" className="sm:col-span-2"><Textarea rows={6} value={f.table_of_contents} onChange={set('table_of_contents')} placeholder={'1. Units and measurement\n2. Kinematics\n3. Laws of motion'} /></Field>
-            </div>
-          </EditorCard>
-
-          <EditorCard title="Publication details">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="ISBN"><Input value={f.isbn} onChange={set('isbn')} placeholder="978-93-xxxx-xxx-x" /></Field>
-              <Field label="Publisher"><Input value={f.publisher} onChange={set('publisher')} placeholder="Publisher name" /></Field>
-              <Field label="Edition"><Input value={f.edition} onChange={set('edition')} placeholder="e.g. 3rd edition" /></Field>
-              <Field label="Language">
-                <Input list="book-languages" value={f.language} onChange={set('language')} placeholder="e.g. English" />
-                <datalist id="book-languages">{BOOK_LANGUAGES.map((l) => <option key={l} value={l} />)}</datalist>
-              </Field>
-              <Field label="Year published"><Input type="number" min="1900" max="2100" value={f.published_year} onChange={set('published_year')} placeholder="e.g. 2026" /></Field>
-              <Field label="Pages"><Input type="number" min="0" value={f.pages} onChange={set('pages')} placeholder="e.g. 420" /></Field>
-            </div>
-          </EditorCard>
-
-          <EditorCard title="Search engine listing" sub="How the book page looks on Google. Left blank, the title and description are used.">
-            <div className="mb-4 rounded-xl border border-line bg-page px-4 py-3">
-              <div className="truncate text-xs text-emerald-700">…/books/{slugPreview}</div>
-              <div className="truncate text-[15px] font-semibold text-blue-700">{f.meta_title || f.title || 'Book title'}</div>
-              <div className="line-clamp-2 text-xs text-ink-2">{f.meta_description || f.description || 'Book description shows here.'}</div>
-            </div>
-            <div className="grid gap-4">
-              <Field label="Page URL (slug)" hint="Auto-generated from the title if left blank"><Input value={f.slug} onChange={set('slug')} placeholder={slugPreview} /></Field>
-              <Field label={<span className="flex justify-between">Meta title <Counter value={f.meta_title} max={60} /></span>}><Input value={f.meta_title} onChange={set('meta_title')} placeholder={f.title || 'Book title'} /></Field>
-              <Field label={<span className="flex justify-between">Meta description <Counter value={f.meta_description} max={160} /></span>}><Textarea rows={3} value={f.meta_description} onChange={set('meta_description')} placeholder="One or two sentences for search results" /></Field>
-            </div>
-          </EditorCard>
+          {detailsCard}
+          {publicationCard}
+          {seoCard}
         </div>
 
         <div className="grid content-start gap-5">
-          <EditorCard title="Store preview">
-            <div className="flex gap-3">
-              <div className={cx('relative grid aspect-[3/4] w-24 shrink-0 place-items-center overflow-hidden rounded-lg p-2 text-center shadow', !f.cover_image && `bg-linear-135 ${gradientFor(id || 'new')}`)}>
-                {f.cover_image ? <img src={f.cover_image} alt="" className="absolute inset-0 size-full object-cover" /> : <span className="text-[11px] font-bold text-white">{f.title || 'Cover'}</span>}
-                {f.badge && <span className="absolute top-1 left-1 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-ink">{f.badge}</span>}
-              </div>
-              <div className="min-w-0 text-sm">
-                <div className="line-clamp-2 font-bold">{f.title || 'Book title'}</div>
-                {f.author && <div className="truncate text-xs text-ink-2">by {f.author}</div>}
-                <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
-                  {price ? <b className="text-base">₹{price}</b> : <b className="text-base text-emerald-600">Free</b>}
-                  {off > 0 && <><s className="text-xs text-ink-2">₹{mrp}</s><span className="text-xs font-semibold text-emerald-600">{off}% off</span></>}
-                </div>
-                <div className="mt-1 text-xs text-ink-2">{[f.language, f.pages && `${f.pages} pages`, f.edition].filter(Boolean).join(' · ')}</div>
-              </div>
-            </div>
-          </EditorCard>
-
-          <EditorCard title="Publish">
-            <div className="grid gap-4">
-              <Field label="Status"><Select value={f.status} onChange={set('status')} options={[{ value: 'draft', label: 'Draft (hidden from the store)' }, { value: 'published', label: 'Published' }]} /></Field>
-              <Field label="Badge" hint="Ribbon on the book cover"><Select value={f.badge} onChange={set('badge')} options={BOOK_BADGES} /></Field>
-              <label className="flex items-start gap-2.5 text-sm">
-                <input type="checkbox" checked={f.featured} onChange={(e) => setVal('featured', e.target.checked)} className="mt-0.5 size-4 accent-brand" />
-                <span><b>Featured book</b><br /><span className="text-xs text-ink-2">Show it first on the store home page.</span></span>
-              </label>
-            </div>
-          </EditorCard>
-
-          <EditorCard title="Pricing" sub="Leave the price empty for a free book.">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Selling price"><div className="relative"><span className={rupeeCls}>₹</span><Input type="number" min="0" step="any" value={f.price} onChange={set('price')} placeholder="Free" className="pl-7" /></div></Field>
-              <Field label="MRP"><div className="relative"><span className={rupeeCls}>₹</span><Input type="number" min="0" step="any" value={f.mrp} onChange={set('mrp')} placeholder="Optional" className="pl-7" /></div></Field>
-            </div>
-            {off > 0 && <p className="mt-2 text-xs font-semibold text-emerald-600">Students see {off}% off.</p>}
-            {mrp != null && price != null && mrp < price && <p className="mt-2 text-xs font-semibold text-red-600">MRP is lower than the selling price.</p>}
-          </EditorCard>
-
-          <EditorCard title="Files">
-            <div className="grid gap-4">
-              <Field label="Book file" required hint="PDF, up to 5 MB"><FileField endpoint={`${BOOKS}upload`} accept=".pdf,application/pdf" image={false} value={f.file_url} onChange={(url) => setVal('file_url', url)} label="Upload file" /></Field>
-              <Field label="Free sample" hint="A few pages anyone can read before buying (PDF, up to 5 MB)"><FileField endpoint={`${BOOKS}upload`} accept=".pdf,application/pdf" image={false} value={f.sample_url} onChange={(url) => setVal('sample_url', url)} label="Upload sample" /></Field>
-              <Field label="Cover image" hint="JPG or PNG, 3:4, up to 5 MB"><FileField endpoint={`${BOOKS}upload`} accept="image/png,image/jpeg" value={f.cover_image} onChange={(url) => setVal('cover_image', url)} /></Field>
-            </div>
-          </EditorCard>
+          {previewCard}
+          {publishCard}
+          {pricingCard}
+          {filesCard}
         </div>
       </div>
       {confirm && (
@@ -1113,33 +1169,12 @@ export function BookEditorPage() {
 }
 
 const BOOK_PAGE_SIZES = [10, 20, 50, 100]
-const BOOK_VIEW_KEY = 'admin.booksView'
+const BOOK_VIEW_KEY = 'admin.booksLayout'
 
-/** ₹ price / MRP / % off, or Free. */
-function BookPrice({ b, size = 'sm' }) {
-  const price = Number(b.price) || 0
-  const mrp = Number(b.mrp) || 0
-  const off = price && mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0
-  return (
-    <span className="inline-flex flex-wrap items-baseline gap-1.5">
-      {price ? <b className={size === 'lg' ? 'text-base' : 'text-sm'}>₹{price.toLocaleString('en-IN')}</b> : <b className="text-sm text-emerald-600">Free</b>}
-      {off > 0 && <><s className="text-xs text-ink-2">₹{mrp.toLocaleString('en-IN')}</s><span className="text-xs font-semibold text-emerald-600">{off}% off</span></>}
-    </span>
-  )
-}
+const bookMeta = (b) => [b.pages && `${b.pages} pages`, b.language].filter(Boolean).join(' · ')
 
-const bookMeta = (b) => [b.pages && `${b.pages} pages`, b.language, b.file_type && String(b.file_type).toUpperCase()].filter(Boolean).join(' · ')
-
-function BookCover({ b, className }) {
-  return (
-    <div className={cx('relative grid aspect-[3/4] place-items-center overflow-hidden rounded-lg text-center', !b.cover_image && `bg-linear-135 ${gradientFor(b.id)}`, className)}>
-      {b.cover_image ? <img src={b.cover_image} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" /> : <BookOpen className="size-1/3 text-white/80" />}
-    </div>
-  )
-}
 
 export function EbooksPage() {
-  const navigate = useNavigate()
   const location = useLocation()
   const [src, setSrc] = useState('My books')
   const source = src === 'My books' ? 'mine' : 'shared'
@@ -1147,13 +1182,16 @@ export function EbooksPage() {
   const [text, setText] = useState('')
   const [category, setCategory] = useState('')
   const [status, setStatus] = useState('')
-  const [pageSize, setPageSize] = useState(20)
-  const [view, setView] = useState(() => localStorage.getItem(BOOK_VIEW_KEY) || 'Grid')
+  const [pageSize, setPageSize] = useState(10)
+  const [view, setView] = useState(() => (localStorage.getItem(BOOK_VIEW_KEY) === 'List' ? 'List' : 'Grid'))
   const search = useDebounced(text.trim())
   const [page, setPage] = usePage(JSON.stringify([source, search, category, status, pageSize]))
-  const [modal, setModal] = useState(null) // {newCat: true} | {del: book}
+  const [modal, setModal] = useState(null) // {add: true} | {edit: book id} | {newCat: parent path} | {editCat: path} | {delCat: node} | {book} | {del: book}
   const [notice, setNotice] = useState(() => (location.state?.notice ? { tone: 'success', text: location.state.notice } : null))
-  const { names: categories, reload: reloadCategories } = useBookCategories(source)
+  const { tree, flat, reload: reloadCategories } = useCategoryTree(BOOKS_TREE, { source })
+  const [added, setAdded] = useState('') // category just created
+  const filtered = !!(search || category || status)
+  // Newest first, one page at a time: a library can hold thousands of books.
   const res = useApi(BOOKS, { page, limit: pageSize, search, category, status, source })
   const shown = res.data ?? res.stale
   const rows = withIds(shown?.results)
@@ -1164,8 +1202,21 @@ export function EbooksPage() {
   const draftRes = useApi(BOOKS, { limit: 1, source: 'mine', status: 'draft' })
   const storeRes = useApi(BOOKS, { limit: 1, source: 'shared' })
   const count = (r) => (r.stale ? (r.stale.total ?? 0).toLocaleString('en-IN') : '—')
-  const filtered = !!(search || category || status)
-  const reloadAll = () => [res, allRes, pubRes, draftRes].forEach((r) => r.reload())
+  const reloadAll = () => {
+    ;[res, allRes, pubRes, draftRes].forEach((r) => r.reload())
+    reloadCategories()
+  }
+  const clearFilters = () => { setText(''); setCategory(''); setStatus('') }
+  const current = category ? flat.find((n) => n.path === category) : undefined
+  const savedCategory = (path, text) => {
+    setModal(null)
+    if (modal.newCat !== undefined) setAdded(path)
+    setNotice({ tone: 'success', text })
+    // Follow the open category (or one above it) to its new place.
+    if (modal.editCat && category && isWithin(category, modal.editCat)) setCategory(path + category.slice(modal.editCat.length))
+    if (modal.delCat && category && isWithin(category, modal.delCat.path)) setCategory(path)
+    reloadAll()
+  }
 
   async function open(b) {
     try {
@@ -1177,7 +1228,7 @@ export function EbooksPage() {
   const actions = (b) => (
     <span className="flex justify-end gap-0.5">
       <IconButton icon={Eye} label="Read" onClick={() => open(b)} />
-      {mine && <IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => navigate(`/admin/ebooks/${b.id}`)} />}
+      {mine && <IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => setModal({ edit: b.id })} />}
       {mine && <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setModal({ del: b })} />}
     </span>
   )
@@ -1188,16 +1239,16 @@ export function EbooksPage() {
       label: 'Book',
       render: (b) => (
         <div className="flex min-w-0 items-center gap-3">
-          <BookCover b={b} className="w-10 shrink-0 shadow-sm" />
+          <BookCover b={b} mini className="w-10 shrink-0 shadow-sm" />
           <div className="min-w-0">
-            <button type="button" onClick={() => (mine ? navigate(`/admin/ebooks/${b.id}`) : open(b))} className="block max-w-72 truncate text-left font-semibold hover:text-brand">{b.title}</button>
+            <button type="button" onClick={() => setModal({ book: b })} className="block max-w-72 truncate text-left font-semibold hover:text-brand">{b.title}</button>
             <div className="truncate text-xs text-ink-2">{[b.author && `by ${b.author}`, b.publisher].filter(Boolean).join(' · ') || '—'}</div>
+            {bookMeta(b) && <div className="truncate text-xs text-ink-2">{bookMeta(b)}</div>}
           </div>
         </div>
       ),
     },
     { key: 'category', label: 'Category', render: (b) => (b.category ? <Badge tone="blue">{b.category}</Badge> : '—') },
-    { key: 'meta', label: 'Details', render: (b) => <span className="text-xs text-ink-2">{bookMeta(b) || '—'}</span> },
     { key: 'price', label: 'Price', render: (b) => <BookPrice b={b} /> },
     ...(mine
       ? [
@@ -1224,81 +1275,125 @@ export function EbooksPage() {
         preview={false}
         title="Books"
         subtitle="E-books for your store and for students in their packages."
-        actions={<><Button variant="secondary" icon={Tags} onClick={() => setModal({ newCat: true })}>New category</Button><Button icon={Plus} to="/admin/ebooks/new">Add book</Button></>}
+        actions={<Button icon={Plus} onClick={() => setModal({ add: true })}>Add book</Button>}
       />
-      <StatGrid>
-        <StatCard icon={BookOpen} label="My books" value={count(allRes)} tone="blue" />
-        <StatCard icon={CheckCircle2} label="Published" value={count(pubRes)} tone="green" sub="Visible in the store" />
-        <StatCard icon={EyeOff} label="Drafts" value={count(draftRes)} tone="amber" sub="Hidden from students" />
-        <StatCard icon={Package} label="Store books" value={count(storeRes)} tone="purple" sub="Ready to add to packages" />
-      </StatGrid>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Segmented options={['My books', 'Store books']} value={src} onChange={(v) => { setSrc(v); setCategory(''); setStatus('') }} />
-        <div className="flex items-center gap-2">
-          <Segmented options={['Grid', 'List']} value={view} onChange={(v) => { setView(v); localStorage.setItem(BOOK_VIEW_KEY, v) }} />
-        </div>
+      <div className="mb-5 flex gap-6 border-b border-line" role="tablist" aria-label="Library">
+        {[['My books', count(allRes)], ['Store books', count(storeRes)]].map(([name, n]) => (
+          <button key={name} type="button" role="tab" aria-selected={src === name} onClick={() => { setSrc(name); clearFilters() }} className={cx('-mb-px border-b-2 pb-2.5 text-sm font-semibold transition', src === name ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink')}>
+            {name} <span className="ml-1 font-medium tabular-nums">{n}</span>
+          </button>
+        ))}
       </div>
       <PageNotice notice={notice} onClose={() => setNotice(null)} />
       <LoadError res={res} what="books" />
-      <Toolbar>
-        <SearchInput placeholder="Search by title or author…" value={text} onChange={(e) => setText(e.target.value)} />
-        <Select className="sm:w-44" value={category} onChange={(e) => setCategory(e.target.value)} options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c, label: c }))]} />
-        {mine && <Select className="sm:w-36" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'All statuses' }, { value: 'published', label: 'Published' }, { value: 'draft', label: 'Draft' }]} />}
-        <Select className="sm:w-36" value={String(pageSize)} onChange={(e) => setPageSize(Number(e.target.value))} options={BOOK_PAGE_SIZES.map((n) => ({ value: String(n), label: `Show ${n}` }))} />
-        {filtered && <Button variant="ghost" onClick={() => { setText(''); setCategory(''); setStatus('') }}>Reset</Button>}
-      </Toolbar>
-      {shown && <p className="mb-3 text-xs text-ink-2">{plural(total, 'book')}{filtered ? ' match these filters' : ''}{category ? ` in ${category}` : ''}.</p>}
-      {!shown && res.loading ? (
-        <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading books…</div></Card>
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon={BookOpen}
-          title={filtered ? 'No books match' : 'No books yet'}
-          text={filtered ? 'Try another search or category.' : mine ? 'Upload a PDF or text book for your students.' : 'No store books yet.'}
-          action={filtered ? <Button variant="secondary" onClick={() => { setText(''); setCategory(''); setStatus('') }}>Clear filters</Button> : mine && <Button icon={Plus} to="/admin/ebooks/new">Add book</Button>}
-        />
-      ) : view === 'List' ? (
-        <Card padded={false} className={cx(res.loading && 'opacity-60')}>
-          <Table columns={columns} rows={rows} pagination={{ page, pageSize, total, onPage: setPage }} />
-        </Card>
-      ) : (
-        <>
-          <div className={cx('grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5', res.loading && 'opacity-60')}>
-            {rows.map((b) => (
-              <div key={b.id} className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                <button type="button" onClick={() => (mine ? navigate(`/admin/ebooks/${b.id}`) : open(b))} className="relative block bg-page p-3" aria-label={mine ? `Edit ${b.title}` : `Read ${b.title}`}>
-                  <BookCover b={b} className="mx-auto w-3/4 shadow-md transition group-hover:shadow-lg" />
-                  {b.badge && <span className="absolute top-2 left-2 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-ink">{b.badge}</span>}
-                  {mine && <span className="absolute top-2 right-2"><StatusBadge status={b.status === 'published' ? 'Published' : 'Draft'} /></span>}
-                  {b.featured && <span className="absolute bottom-2 left-2 rounded bg-ink/80 px-1.5 py-0.5 text-[10px] font-bold text-white">★ Featured</span>}
-                </button>
-                <div className="flex flex-1 flex-col gap-1 p-3">
-                  {b.category && <span className="truncate text-[11px] font-semibold tracking-wide text-brand uppercase">{b.category}</span>}
-                  <div className="line-clamp-2 text-sm leading-snug font-semibold" title={b.title}>{b.title}</div>
-                  <div className="truncate text-xs text-ink-2">{b.author ? `by ${b.author}` : 'Author not set'}</div>
-                  {bookMeta(b) && <div className="truncate text-xs text-ink-2">{bookMeta(b)}</div>}
-                  <div className="mt-auto flex items-center justify-between gap-1 border-t border-line pt-2">
-                    <BookPrice b={b} />
-                    {actions(b)}
-                  </div>
-                </div>
-              </div>
-            ))}
+      <div className="grid items-start gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
+        <CategoryIndex kind={BOOKS_TREE} tree={tree} added={added} total={(mine ? allRes : storeRes).stale?.total} value={category} onChange={setCategory} onNew={mine ? (parent) => setModal({ newCat: parent }) : undefined} />
+        <div className="min-w-0">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="w-full sm:w-auto sm:min-w-56 sm:flex-1"><SearchInput placeholder="Search by title or author…" value={text} onChange={(e) => setText(e.target.value)} /></div>
+            {mine && (
+              <Select
+                className="w-auto min-w-0 flex-1 sm:w-44 sm:flex-none"
+                aria-label="Status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                options={[{ value: '', label: 'All statuses' }, { value: 'published', label: `Published (${count(pubRes)})` }, { value: 'draft', label: `Drafts (${count(draftRes)})` }]}
+              />
+            )}
+            <Segmented options={['Grid', 'List']} value={view} onChange={(v) => { setView(v); localStorage.setItem(BOOK_VIEW_KEY, v) }} />
           </div>
-          {total > pageSize && <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} /></div>}
-        </>
-      )}
-      {modal?.newCat && (
-        <NewBookCategoryModal
-          names={categories}
+          {category && (
+            <CategoryPath
+              kind={BOOKS_TREE}
+              category={category}
+              onPick={setCategory}
+              {...(mine && current && category !== 'Other' && {
+                onAdd: () => setModal({ newCat: category }),
+                onEdit: () => setModal({ editCat: category }),
+                onDelete: () => setModal({ delCat: current }),
+              })}
+            />
+          )}
+          {current?.children.length > 0 && !search && !status && <CategoryChips nodes={current.children} onPick={setCategory} />}
+          {shown && filtered && (
+            <p className="mb-3 text-sm text-ink-2">
+              {plural(total, 'book')}{category ? ` in ${leafOf(category)}${current?.children.length ? ' and its sub-categories' : ''}` : ''}{search ? ` for “${search}”` : ''}. <button type="button" className="font-semibold text-brand hover:underline" onClick={clearFilters}>Clear</button>
+            </p>
+          )}
+          {!shown ? (
+            res.loading && <Card><div className="grid min-h-60 place-items-center text-sm text-ink-2">Loading books…</div></Card>
+          ) : rows.length === 0 ? (
+            filtered ? (
+              <EmptyShelf title="No books on this shelf" text={search ? 'Try another title or author.' : 'Books appear here once they match this category and status.'} />
+            ) : (
+              <EmptyShelf
+                title={mine ? 'Your library is empty' : 'No store books yet'}
+                text={mine ? 'Add your first book as a PDF. Set a price to sell it, or leave it free.' : 'Books shared by the platform will appear here, ready to add to your packages.'}
+                onAdd={mine ? () => setModal({ add: true }) : undefined}
+              />
+            )
+          ) : (
+            <>
+              {view === 'List' ? (
+                <Card padded={false} className={cx(res.loading && 'opacity-60')}>
+                  <Table columns={columns} rows={rows} pagination={{ page, pageSize, total, onPage: setPage }} />
+                </Card>
+              ) : (
+                <div className={cx('grid grid-cols-2 gap-x-4 gap-y-6 rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5 sm:grid-cols-3 sm:gap-x-6 sm:p-5 xl:grid-cols-5', res.loading && 'opacity-60')}>
+                  {rows.map((b) => (
+                    <div key={b.id} className="flex min-w-0 flex-col">
+                      <button type="button" onClick={() => setModal({ book: b })} aria-label={`Open ${b.title}`} className="group text-left">
+                        <MarkedCover b={b} className="transition-transform duration-200 group-hover:-translate-y-1" />
+                        <span className="mt-3 line-clamp-2 text-sm leading-snug font-semibold group-hover:text-brand" title={b.title}>{b.title}</span>
+                        <span className="mt-0.5 block truncate text-xs text-ink-2">{b.author || 'Author not set'}</span>
+                      </button>
+                      <div className="mt-auto grid justify-items-start gap-1 pt-1.5">
+                        <BookPrice b={b} />
+                        {actions(b)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                {total > BOOK_PAGE_SIZES[0] && <div className="w-32"><Select aria-label="Books per page" value={String(pageSize)} onChange={(e) => setPageSize(Number(e.target.value))} options={BOOK_PAGE_SIZES.map((n) => ({ value: String(n), label: `Show ${n}` }))} /></div>}
+                {view === 'Grid' && total > pageSize && <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} /></div>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {modal?.book && (
+        <BookDetails
+          b={modal.book}
           onClose={() => setModal(null)}
-          onSaved={(text) => {
-            setModal(null)
-            setNotice({ tone: 'success', text })
-            reloadCategories()
+          onRead={() => open(modal.book)}
+          onEdit={mine ? () => setModal({ edit: modal.book.id }) : undefined}
+          onDelete={mine ? () => setModal({ del: modal.book }) : undefined}
+        />
+      )}
+      {(modal?.add || modal?.edit) && (
+        <BookEditor
+          id={modal.edit}
+          panel={{
+            onClose: () => {
+              setModal(null)
+              reloadCategories() // one may have been added from the form
+            },
+            onSaved: (text) => {
+              setModal(null)
+              setNotice({ tone: 'success', text })
+              if (modal.edit) return reloadAll() // stay on the same page and filters
+              // Show My books without filters: the newest book comes first.
+              setSrc('My books')
+              clearFilters()
+              reloadAll()
+            },
           }}
         />
       )}
+      {(modal?.newCat !== undefined || modal?.editCat) && <CategoryModal kind={BOOKS_TREE} names={flat.map((n) => n.path)} parent={modal.newCat} path={modal.editCat} onClose={() => setModal(null)} onSaved={savedCategory} />}
+      {modal?.delCat && <DeleteCategoryModal kind={BOOKS_TREE} node={modal.delCat} onClose={() => setModal(null)} onDeleted={savedCategory} />}
       {modal?.del && (
         <ConfirmModal
           title="Delete book?"
@@ -1530,391 +1625,6 @@ export function DocumentsPage() {
             reload()
           }}
           onClose={() => setModal(null)}
-        />
-      )}
-    </>
-  )
-}
-
-/* ================= Categories & subjects ================= */
-/*
- * Categories page tabs: one per area that groups its items by category.
- *   kind 'managed'  rows of the `category` collection (category_type = id): add / edit / on-off / delete here
- *   kind 'freeText' a free-text field on each item; the list is read from the area's /categories endpoint
- */
-const CATEGORY_TABS = [
-  { id: 'packages', label: 'Packages', kind: 'managed', singular: 'category', page: '/admin/packages' },
-  { id: 'documents', label: 'Documents', kind: 'managed', singular: 'category', page: '/admin/documents' },
-  { id: 'ebooks', label: 'Books', kind: 'managed', singular: 'category', page: '/admin/ebooks', usedApi: '/api/admin/ebooks/categories', item: 'book' },
-  { id: 'videos', label: 'Videos', kind: 'freeText', api: '/api/admin/videos/categories', page: '/admin/videos', item: 'video' },
-  { id: 'blog', label: 'Blog', kind: 'freeText', api: '/api/admin/blog/categories', page: '/admin/blog', item: 'blog post' },
-  { id: 'news', label: 'News', kind: 'managed', singular: 'news item' },
-]
-
-/** Names already used on items (books) that aren't in the managed list yet, with a one-click "Add to list". */
-function UsedNotListed({ tab, listed, onAdd }) {
-  const used = useApi(tab.usedApi).stale?.categories ?? []
-  const have = new Set(listed.map((r) => String(r.title || '').trim().toLowerCase()))
-  const extra = used.filter((n) => n && !have.has(n.toLowerCase()))
-  if (!extra.length) return null
-  return (
-    <div className="mt-6">
-      <div className="mb-2 text-xs font-bold tracking-wide text-ink-2 uppercase">Used on {tab.item}s, not in the list</div>
-      <div className="grid gap-2 xl:grid-cols-2">
-        {extra.map((n) => (
-          <div key={n} className="flex items-center gap-2.5 rounded-xl border border-dashed border-line px-3 py-2 text-sm">
-            <FolderOpen className="size-4 shrink-0 text-ink-2" />
-            <span className="min-w-0 flex-1 truncate">{n}</span>
-            <Button size="sm" variant="ghost" icon={Plus} onClick={() => onAdd(n).catch(() => {})}>Add to list</Button>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/** Categories typed on each book / video / post: listed here, changed on the item itself. */
-function FreeTextCategories({ tab }) {
-  const res = useApi(tab.api)
-  const names = res.stale?.categories ?? []
-  return (
-    <PanelShell bare title={`${tab.label} categories`} sub={res.stale ? plural(names.length, 'category') : null} action={<Button size="sm" variant="secondary" to={tab.page}>Open {tab.label}</Button>}>
-      <p className="mb-4 text-sm text-ink-2">These come from the category typed on each {tab.item}. To add or rename one, edit a {tab.item} on the {tab.label} page.</p>
-      <LoadError res={res} what={`${tab.label.toLowerCase()} categories`} />
-      {!res.stale ? (
-        <p className="py-6 text-center text-sm text-ink-2">Loading…</p>
-      ) : names.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink-2">No categories yet.</p>
-      ) : (
-        <div className="grid gap-2 xl:grid-cols-2">
-          {names.map((n) => (
-            <div key={n} className="flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-sm font-semibold"><FolderOpen className="size-4 shrink-0 text-brand" /><span className="truncate">{n}</span></div>
-          ))}
-        </div>
-      )}
-    </PanelShell>
-  )
-}
-/*
- * Topics (/misc/topics) tag questions; instructions (/misc/instructions) are shown before a test starts.
- * Their PUT routes take the row id as a `rowId` query parameter, and the body model requires
- * `created_by` (which the backend writes as sent), so it is sent as the signed-in institute's id.
- */
-/** Card, or (bare) the right-hand content area of the Categories page: header row + scrolling body. */
-function PanelShell({ bare, title, sub, action, children }) {
-  if (!bare) return <Card title={title} actions={action}>{children}</Card>
-  return (
-    <div className="flex min-w-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-bold">{title}</div>
-          {sub && <div className="text-xs text-ink-2">{sub}</div>}
-        </div>
-        {action}
-      </div>
-      <div className="max-h-[70vh] overflow-y-auto p-4">{children}</div>
-    </div>
-  )
-}
-
-function MiscListPanel({ kind, bare = false }) {
-  const user = useSession()
-  const isTopic = kind === 'topics'
-  const base = `/api/admin/misc/${kind}/`
-  const res = useApi(base)
-  const rows = (Array.isArray(res.stale) ? res.stale : []).map((r) => ({ ...r, id: idOf(r._id ?? r.id) }))
-  const [modal, setModal] = useState(null)
-  const [notice, setNotice] = useState(null)
-  const [q, setQ] = useState('')
-  const title = (r) => (isTopic ? r.topic : r.title) || 'Untitled'
-  const shownRows = rows
-    .filter((r) => !q.trim() || title(r).toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => title(a).localeCompare(title(b)))
-  return (
-    <PanelShell
-      bare={bare}
-      title={isTopic ? 'Topics' : 'Test instructions'}
-      sub={res.stale ? plural(rows.length, isTopic ? 'topic' : 'instruction set') : null}
-      action={<Button size="sm" icon={Plus} onClick={() => setModal({ edit: null })}>{isTopic ? 'Add topic' : 'Add instructions'}</Button>}
-    >
-      <p className="mb-4 text-sm text-ink-2">{isTopic ? 'Tag questions with a topic to filter the question bank and the "Attach questions" picker by it.' : 'Instructions students read before a test starts. Pick one in a test\'s settings.'}</p>
-      <PageNotice notice={notice} onClose={() => setNotice(null)} />
-      <LoadError res={res} what={kind} />
-      {rows.length > 0 && (
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <SearchInput placeholder={isTopic ? 'Search topics' : 'Search instructions'} value={q} onChange={(e) => setQ(e.target.value)} />
-          <span className="text-xs text-ink-2">{q.trim() ? `${shownRows.length} of ${rows.length}` : plural(rows.length, isTopic ? 'topic' : 'instruction set')}</span>
-        </div>
-      )}
-      {!res.stale ? (
-        <p className="py-6 text-center text-sm text-ink-2">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink-2">Nothing here yet.</p>
-      ) : shownRows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink-2">No match for "{q.trim()}".</p>
-      ) : (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {shownRows.map((r) => (
-            <div key={r.id} className="flex items-start justify-between gap-2 rounded-xl border border-line px-3 py-2">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold">{title(r)}</div>
-                {!isTopic && r.code && <div className="line-clamp-2 text-xs text-ink-2">{r.code.replace(/<[^>]*>/g, ' ')}</div>}
-              </div>
-              <div className="flex shrink-0"><IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => setModal({ edit: r })} /><IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setModal({ del: r })} /></div>
-            </div>
-          ))}
-        </div>
-      )}
-      {modal && 'edit' in modal && (
-        <MiscItemModal
-          isTopic={isTopic}
-          row={modal.edit}
-          onClose={() => setModal(null)}
-          onSubmit={async (v) => {
-            if (modal.edit) {
-              await request(`${base}${modal.edit.id}`, { method: 'PUT', query: { rowId: modal.edit.id }, body: { ...v, created_by: user?.id || '' } })
-            } else if (isTopic) {
-              await request(base, { method: 'POST', body: { ...v, created_by: user?.id || '' } })
-            } else {
-              await request(base, { method: 'POST', body: v })
-            }
-            setModal(null)
-            setNotice({ tone: 'success', text: 'Saved.' })
-            res.reload()
-          }}
-        />
-      )}
-      {modal?.del && (
-        <ConfirmModal
-          title="Delete?"
-          message={`"${title(modal.del)}" will be deleted.${isTopic ? ' Questions tagged with it lose the tag.' : ' Tests using it stop showing these instructions.'}`}
-          onConfirm={async () => {
-            await request(`${base}${modal.del.id}`, { method: 'DELETE' })
-            setModal(null)
-            res.reload()
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
-    </PanelShell>
-  )
-}
-
-function MiscItemModal({ isTopic, row, onClose, onSubmit }) {
-  const [v, setV] = useState(() => (isTopic ? { topic: row?.topic || '' } : { title: row?.title || '', code: row?.code || '' }))
-  return (
-    <FormModal
-      title={`${row ? 'Edit' : 'Add'} ${isTopic ? 'topic' : 'instructions'}`}
-      size={isTopic ? 'sm' : 'lg'}
-      onClose={onClose}
-      onSubmit={async () => {
-        if (!(isTopic ? v.topic : v.title).trim()) throw new Error('Enter a name.')
-        await onSubmit(isTopic ? { topic: v.topic.trim() } : { title: v.title.trim(), code: v.code })
-      }}
-    >
-      {isTopic ? (
-        <Field label="Topic" required><Input value={v.topic} onChange={(e) => setV({ topic: e.target.value })} autoFocus placeholder="e.g. Kinematics" /></Field>
-      ) : (
-        <>
-          <Field label="Title" required><Input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} autoFocus placeholder="e.g. JEE Main instructions" /></Field>
-          <Field label="Instructions"><RichText resetKey={row?.id || 'new'} value={v.code} onChange={(html) => setV((p) => ({ ...p, code: html }))} minRows={8} placeholder="1. The test has 90 questions…" /></Field>
-        </>
-      )}
-    </FormModal>
-  )
-}
-
-const sortRows = (rows, sort) =>
-  [...rows].sort((a, b) =>
-    sort === 'az' ? String(a.title || '').localeCompare(String(b.title || '')) : sort === 'za' ? String(b.title || '').localeCompare(String(a.title || '')) : sort === 'old' ? String(a.id).localeCompare(String(b.id)) : String(b.id).localeCompare(String(a.id)),
-  )
-
-/** Add-in-place input row. */
-function AddRow({ placeholder, onAdd }) {
-  const [v, setV] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function go() {
-    if (!v.trim()) return
-    setBusy(true)
-    try {
-      await onAdd(v.trim())
-      setV('')
-    } catch {
-      /* the page shows the error; keep the text so it can be fixed and retried */
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); go() }}>
-      <Input value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} />
-      <Button icon={Plus} type="submit" disabled={busy || !v.trim()}>Add</Button>
-    </form>
-  )
-}
-
-/** Edit popup for one category row: name and on/off. */
-function CategoryEditModal({ row, what, siblings, onClose, onSaved }) {
-  const [title, setTitle] = useState(row.title || '')
-  const [status, setStatus] = useState(truthyStatus(row.status) ? '1' : '0')
-  return (
-    <FormModal
-      title={`Edit ${what}`}
-      size="sm"
-      onClose={onClose}
-      onSubmit={async () => {
-        const name = title.trim()
-        if (!name) throw new Error('Enter a name.')
-        if (siblings.some((r) => r.id !== row.id && String(r.title || '').trim().toLowerCase() === name.toLowerCase())) throw new Error(`"${name}" already exists.`)
-        const body = {}
-        if (name !== row.title) body.title = name
-        if (status !== (truthyStatus(row.status) ? '1' : '0')) body.status = status
-        if (Object.keys(body).length) await request(`${CAT}/${row.id}`, { method: 'PUT', body })
-        onSaved()
-      }}
-    >
-      <Field label="Name" required><Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
-      <Field label="Status" hint="Off hides it from pick lists without deleting it.">
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '1', label: 'Active' }, { value: '0', label: 'Off' }]} />
-      </Field>
-    </FormModal>
-  )
-}
-
-/** One category row: click the name (or Edit) to rename; quick on/off; delete. */
-function CategoryItem({ row, what = 'category', siblings = [], onChanged, onError, onDelete, icon: Icon = FolderOpen, extra }) {
-  const [editing, setEditing] = useState(false)
-  const active = truthyStatus(row.status)
-  const put = async (body) => {
-    try {
-      await request(`${CAT}/${row.id}`, { method: 'PUT', body })
-      onChanged()
-    } catch (err) {
-      onError(err.message)
-    }
-  }
-  return (
-    <div className={cx('flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2', !active && 'bg-page/60')}>
-      <button type="button" onClick={() => setEditing(true)} title="Edit name" className="flex min-w-0 items-center gap-2.5 text-left text-sm font-semibold hover:text-brand">
-        <Icon className="size-4 shrink-0 text-brand" />
-        <span className={cx('truncate', !active && 'text-ink-2')}>{row.title}</span>
-        {!active && <Badge>Off</Badge>}
-      </button>
-      <div className="flex shrink-0 items-center gap-0.5">
-        {extra}
-        <button type="button" onClick={() => put({ status: active ? '0' : '1' })} className="rounded-md px-1.5 text-xs font-semibold text-ink-2 hover:text-brand">{active ? 'Turn off' : 'Turn on'}</button>
-        <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(true)}>Edit</Button>
-        <IconButton icon={Trash2} label="Delete" tone="danger" onClick={onDelete} />
-      </div>
-      {editing && (
-        <CategoryEditModal
-          row={row}
-          what={what}
-          siblings={siblings}
-          onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); onChanged() }}
-        />
-      )}
-    </div>
-  )
-}
-
-export function CategoriesPage() {
-  const res = useApi(`${CAT}/`)
-  const all = withIds(res.stale?.results)
-  const [tab, setTab] = useState('packages')
-  const sort = 'az'
-  const [notice, setNotice] = useState(null)
-  const [confirm, setConfirm] = useState(null)
-
-  const ofType = (t) => all.filter((r) => r.category_type === t)
-  const current = CATEGORY_TABS.find((t) => t.id === tab)
-  const fail = (text) => setNotice({ tone: 'error', text })
-  const add = async (title, category_type, extra = {}) => {
-    const same = (r) => r.category_type === category_type && String(r.title || '').trim().toLowerCase() === title.toLowerCase() && (category_type !== 'subjects' || idOf(r.course_id) === (extra.course_id || ''))
-    if (all.some(same)) {
-      fail(`"${title}" already exists.`)
-      throw new Error('duplicate')
-    }
-    try {
-      await request(CAT, { method: 'POST', body: { title, category_type, status: '1', ...extra } })
-      setNotice(null)
-      res.reload()
-    } catch (err) {
-      fail(err.message)
-      throw err
-    }
-  }
-  const del = (row, what) => setConfirm({ row, what })
-
-  return (
-    <>
-      <PageHeader preview={false} title="Categories" subtitle="Category names used to group packages, documents, books, videos and blog posts." />
-      <PageNotice notice={notice} onClose={() => setNotice(null)} />
-      <LoadError res={res} what="categories" />
-      <Card padded={false}>
-        <div className="grid divide-y divide-line lg:grid-cols-[240px_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
-          {/* vertical tabs */}
-          <div className="flex min-w-0 flex-col">
-            <div className="border-b border-line px-3 py-2.5 text-xs font-bold tracking-wide text-ink-2 uppercase">Category types</div>
-            <div className="p-1.5" role="tablist" aria-orientation="vertical" aria-label="Category types">
-              {[...CATEGORY_TABS, { id: 'instructions', label: 'Test instructions', other: true }].map((t) => {
-                const on = t.id === tab
-                return (
-                  <div key={t.id}>
-                    {t.other && <div className="mx-2 mt-2 mb-1 border-t border-line pt-2 text-[11px] font-bold tracking-wide text-ink-2 uppercase">Other</div>}
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={on}
-                      onClick={() => setTab(t.id)}
-                      className={cx('flex w-full items-center gap-2 rounded-lg border-l-[3px] px-2.5 py-2 text-left text-sm transition', on ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-transparent text-ink hover:bg-page')}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{t.label}</span>
-                      {t.kind === 'managed' && <span className={cx('text-[11px] tabular-nums', on ? 'text-brand' : 'text-ink-2')}>{ofType(t.id).length}</span>}
-                      {on && <ChevronRight className="size-3.5 shrink-0" />}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* content */}
-          {tab === 'instructions' ? (
-            <MiscListPanel key={tab} kind={tab} bare />
-          ) : current.kind === 'freeText' ? (
-            <FreeTextCategories key={tab} tab={current} />
-          ) : (
-            <PanelShell
-              bare
-              title={current.id === 'news' ? 'News' : `${current.label} categories`}
-              sub={plural(ofType(tab).length, current.singular)}
-              action={current.page && <Button size="sm" variant="secondary" to={current.page}>Open {current.label}</Button>}
-            >
-              <div className="mb-4 max-w-md"><AddRow key={tab} placeholder={`Add a ${current.singular}…`} onAdd={(t) => add(t, tab)} /></div>
-              {!res.stale ? (
-                <p className="py-6 text-center text-sm text-ink-2">Loading…</p>
-              ) : ofType(tab).length === 0 ? (
-                <p className="py-6 text-center text-sm text-ink-2">No {current.singular === 'category' ? 'categories' : 'news'} yet.</p>
-              ) : (
-                <div className="grid gap-2 xl:grid-cols-2">{sortRows(ofType(tab), sort).map((r) => <CategoryItem key={r.id} row={r} what={current.singular} siblings={ofType(tab)} onChanged={res.reload} onError={fail} onDelete={() => del(r, current.singular)} />)}</div>
-              )}
-              {current.usedApi && res.stale && <UsedNotListed key={tab} tab={current} listed={ofType(tab)} onAdd={(t) => add(t, tab)} />}
-            </PanelShell>
-          )}
-        </div>
-      </Card>
-      {confirm && (
-        <ConfirmModal
-          title={`Delete ${confirm.what}?`}
-          message={`"${confirm.row.title}" will be deleted. Tests, questions and files that use it keep working but lose the label. To hide it from pick lists without deleting, turn it off instead.`}
-          onConfirm={async () => {
-            await request(`${CAT}/${confirm.row.id}`, { method: 'DELETE' })
-            setConfirm(null)
-            res.reload()
-          }}
-          onClose={() => setConfirm(null)}
         />
       )}
     </>

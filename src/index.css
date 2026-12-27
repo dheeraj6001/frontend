@@ -114,7 +114,7 @@ html.admin-panel body {
 
 /* Blog post editor (components/PostEditor.jsx): restore what Tailwind's reset strips
    from the CKEditor writing area, and keep its toolbar in view while scrolling. */
-.post-editor .ck.ck-editor__top { position: sticky; top: 0; z-index: 5; }
+.post-editor .ck.ck-editor__top { position: sticky; top: 4rem; z-index: 5; }
 .post-editor .ck-editor__editable_inline { min-height: 60vh; padding: 1rem 1.5rem !important; font-size: 1.05rem; line-height: 1.75; }
 .post-editor .ck-content h2 { font-size: 1.6rem; font-weight: 700; margin: 1.4em 0 .5em; }
 .post-editor .ck-content h3 { font-size: 1.3rem; font-weight: 700; margin: 1.2em 0 .4em; }
@@ -199,3 +199,12 @@ html.admin-panel body {
 .inv-stamp-paid { color: #15803d; }
 .inv-stamp-void { color: #b91c1c; }
 .inv-stamp-draft { color: #6b7280; }
+
+/* Admin side panel (SidePanel in components/ui.jsx). No fill mode: a transform left behind would trap dialogs opened inside it. */
+@keyframes side-panel-in { from { transform: translateX(100%); } }
+@keyframes side-panel-shade-in { from { opacity: 0; } }
+.side-panel { animation: side-panel-in 0.22s ease-out; }
+.side-panel-shade { animation: side-panel-shade-in 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .side-panel, .side-panel-shade { animation: none; }
+}

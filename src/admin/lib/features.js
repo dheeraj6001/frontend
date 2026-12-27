@@ -1,6 +1,31 @@
 // Feature gating. A page's feature id is the first segment of its path ("/admin/idcards/designer" -> "idcards").
-// Core pages are always available; everything else needs the backend to list it for the signed-in user.
-const CORE = new Set(['settings', 'support'])
+// Core pages are always available; everything else needs its module switched on for the institute
+// (superadmin → Institutes → modules; backend app/utils/modules.py).
+const CORE = new Set(['dashboard', 'students', 'categories', 'notebook', 'settings', 'support'])
+
+// Backend module key -> the pages (feature ids) it opens.
+const MODULE_PAGES = {
+  tests: ['tests', 'questions', 'passages', 'reports', 'packages'],
+  ai: ['ai'],
+  attendance: ['attendance'],
+  idcards: ['idcards'],
+  certificates: ['certificates'],
+  offline_exams: ['offline-exams'],
+  ebooks: ['ebooks'],
+  documents: ['documents'],
+  videos: ['videos'],
+  fees: ['fees'],
+  invoices: ['invoices'],
+  enquiry: ['enquiries'],
+  meta_ads: ['meta-ads'],
+  blog: ['blog'],
+  themes: ['themes'],
+  team: ['users'],
+  livechat: ['chat'],
+}
+
+/** The feature ids an institute's enabled modules open. */
+export const featuresOfModules = (modules) => modules.flatMap((m) => MODULE_PAGES[m] || [])
 
 // The panel lives under /admin, so that segment is skipped.
 export const featureOf = (path) => path.replace(/^\/admin(?=\/|$)/, '').split('/').filter(Boolean)[0] || ''

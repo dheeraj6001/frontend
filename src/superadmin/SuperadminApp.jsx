@@ -11,6 +11,7 @@ import Institutes from './pages/Institutes'
 import LiveChat from './pages/LiveChat'
 import Profile from './pages/Profile'
 import Questions from './pages/Questions'
+import RecycleBin from './pages/RecycleBin'
 import Students from './pages/Students'
 import Support from './pages/Support'
 import Tests from './pages/Tests'
@@ -44,6 +45,7 @@ const NAV = [
       { to: '/superadmin/health', label: 'System health', icon: 'activity' },
       { to: '/superadmin/api-docs', label: 'API docs', icon: 'list' },
       { to: '/superadmin/database', label: 'Database', icon: 'database' },
+      { to: '/superadmin/recycle-bin', label: 'Recycle bin', icon: 'trash' },
     ],
   },
 ]
@@ -55,7 +57,7 @@ export default function SuperadminApp() {
       <Route
         element={
           <RequireRole role="superadmin">
-            <PanelLayout brand="CloudSolutions" subtitle="Super Admin" roleLabel="Superadmin" nav={NAV} profilePath="/superadmin/profile" accent="indigo" />
+            <PanelLayout brand="CloudSolutions" subtitle="Super Admin" roleLabel="Superadmin" nav={NAV} profilePath="/superadmin/profile" accent="indigo" sideKey="superadmin_side_hidden" />
           </RequireRole>
         }
       >
@@ -72,6 +74,7 @@ export default function SuperadminApp() {
         <Route path="health" element={<Health />} />
         <Route path="api-docs" element={<ApiDocs />} />
         <Route path="database" element={<DbSchema />} />
+        <Route path="recycle-bin" element={<RecycleBin />} />
         <Route path="profile" element={<Profile />} />
       </Route>
       <Route path="*" element={<Navigate to="/superadmin/dashboard" replace />} />

@@ -62,3 +62,24 @@ export const compact = (n) =>
 
 export const shortDay = (ts) =>
   ts ? new Date(ts * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''
+
+// Seconds as "1h 5m", "4m 07s" or "42s"; empty values as an em dash.
+export function fmtSecs(s) {
+  if (s == null || s === '') return '—'
+  const v = Math.max(0, Math.round(Number(s) || 0))
+  const h = Math.floor(v / 3600)
+  const m = Math.floor((v % 3600) / 60)
+  if (h) return `${h}h ${m}m`
+  return m ? `${m}m ${String(v % 60).padStart(2, '0')}s` : `${v}s`
+}
+
+// Marks without trailing zeros: 4, 2.5, -0.33.
+export const fmtMarks = (v) => {
+  const n = Number(v) || 0
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
+}
+
+export const pctText = (v) => (v == null ? '—' : `${v}%`)
+
+// "offline_exam_marks" -> "Offline exam marks"
+export const humanize = (s) => String(s || '').replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())

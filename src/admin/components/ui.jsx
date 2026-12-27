@@ -1,6 +1,6 @@
 // Shared Tailwind UI kit for every admin page.
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 // eslint-disable-next-line react-refresh/only-export-components -- tiny helper shared by every page
@@ -476,6 +476,47 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
         <div className="max-h-[75vh] overflow-y-auto p-4 sm:max-h-[70vh] sm:p-5">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5 [&>*]:flex-1 sm:[&>*]:flex-none">{footer}</div>}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Panel that slides in from the right, for longer forms. Mount it only while open.
+ * `top` stays visible above the scrolling body (e.g. an error message).
+ */
+export function SidePanel({ title, subtitle, onClose, top, footer, children }) {
+  const panel = useRef(null)
+  useEffect(() => {
+    const before = document.activeElement
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    panel.current?.focus()
+    return () => {
+      document.body.style.overflow = overflow
+      before?.focus?.()
+    }
+  }, [])
+  useEffect(() => {
+    // A dialog opened on top of the panel gets the Escape key's attention, not the panel.
+    const onKey = (e) => e.key === 'Escape' && document.querySelectorAll('[role=dialog]').length === 1 && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-50">
+      <div className="side-panel-shade absolute inset-0 bg-ink/40" onClick={onClose} />
+      <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="side-panel absolute inset-y-0 right-0 flex w-full max-w-2xl flex-col bg-page shadow-2xl outline-none">
+        <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold">{title}</h2>
+            {subtitle && <p className="truncate text-xs text-ink-2">{subtitle}</p>}
+          </div>
+          <IconButton icon={X} label="Close" onClick={onClose} />
+        </div>
+        {top}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-line bg-white px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5 [&>*]:flex-1 sm:[&>*]:flex-none">{footer}</div>}
+      </aside>
     </div>
   )
 }
