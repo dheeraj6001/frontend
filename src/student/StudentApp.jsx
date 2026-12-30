@@ -11,6 +11,7 @@ import Checkin from './pages/Checkin'
 import Dashboard from './pages/Dashboard'
 import Documents from './pages/Documents'
 import Exam from './pages/Exam'
+import Join from './pages/Join'
 import Login from './pages/Login'
 import News from './pages/News'
 import Packages from './pages/Packages'
@@ -74,6 +75,7 @@ export default function StudentApp() {
   return (
     <Routes>
       <Route path="login" element={<Login />} />
+      <Route path="join" element={<Join />} />
       <Route path="exam/:testId" element={guard(<Exam />)} />
       <Route element={guard(<Shell />)}>
         <Route path="dashboard" element={<Dashboard />} />

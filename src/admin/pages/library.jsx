@@ -1,8 +1,8 @@
 // Packages, books, documents and categories.
 // Backend: packageController.py (/api/admin/packages), ebookController.py (/api/admin/ebooks),
 // miscController.py (/api/admin/misc: documents, category, courses, subjects).
-import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Package, Pencil, Plus, Send, Settings, Trash2, Upload, UserPlus, Users } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, IndianRupee, Package, Pencil, Plus, Send, Settings, Sparkles, Trash2, Upload, UserPlus, Users, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { request } from '../api/client'
@@ -30,20 +30,22 @@ import {
   SidePanel,
   StatusBadge,
   Table,
+  Tabs,
   Textarea,
   Toolbar,
   cx,
 } from '../components/ui'
-import { fmtDate, idOf, money, plural, truthyStatus, withIds } from '../lib/format'
+import { fmtDate, idOf, money, plural, truthyStatus, withIds, toDate } from '../lib/format'
 import { BOOKS_TREE, isWithin, leafOf } from '../lib/categoryTree'
 import { useDebounced, usePage, useSelection } from '../lib/hooks'
+import Switch from '../../components/Switch'
+import { useToast } from '../../components/Toast'
 import { useCategoryTree } from '../lib/useCategoryTree'
 
 const PKG = '/api/admin/packages/'
 const CAT = '/api/admin/misc/category'
 const COVER_GRADIENTS = ['from-blue-500 to-indigo-600', 'from-emerald-500 to-teal-600', 'from-purple-500 to-fuchsia-600', 'from-amber-500 to-orange-600', 'from-rose-500 to-pink-600', 'from-cyan-500 to-sky-600']
 const gradientFor = (id) => COVER_GRADIENTS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COVER_GRADIENTS.length]
-const pkgStatus = (p) => (p?.status === 'published' ? 'Published' : 'Draft')
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v))
 
 /** Rows of one category_type (packages / documents / course / subjects…). */
@@ -91,13 +93,51 @@ function CategorySelect({ type, value, onChange, noneLabel = 'No category' }) {
 
 /* ================= Packages ================= */
 
-/** A titled group of fields in a two-column grid (package form). */
-const Section = ({ title, children }) => (
-  <fieldset className="grid gap-4 sm:grid-cols-2">
-    <legend className="mb-3 w-full border-b border-line pb-2 text-xs font-bold tracking-wide text-ink-2 uppercase">{title}</legend>
-    {children}
-  </fieldset>
+/** A white card of related fields in the package form. */
+const Section = ({ icon: Icon, title, hint, children }) => (
+  <section className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5">
+    <div className="mb-3 flex items-center gap-2.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><Icon className="size-4" /></span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-bold">{title}</h3>
+        {hint && <p className="text-xs text-ink-2">{hint}</p>}
+      </div>
+    </div>
+    <div className="grid gap-3">{children}</div>
+  </section>
 )
+
+const VALIDITY = [['30', '1 month'], ['90', '3 months'], ['180', '6 months'], ['365', '1 year'], ['', 'Lifetime']]
+
+/** Short selling points, one box each; Enter adds the next one. */
+function HighlightsField({ value, onChange }) {
+  const list = useRef(null)
+  const [focusAt, setFocusAt] = useState(null)
+  useEffect(() => {
+    if (focusAt !== null) list.current.querySelectorAll('input')[focusAt]?.focus()
+  }, [focusAt])
+  const rows = value.length ? value : ['']
+  const add = (after) => { onChange([...rows.slice(0, after + 1), '', ...rows.slice(after + 1)]); setFocusAt(after + 1) }
+  return (
+    <div ref={list} className="grid gap-2">
+      {rows.map((h, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Check className="size-4 shrink-0 text-green-600" />
+          <Input
+            aria-label={`Highlight ${i + 1}`}
+            value={h}
+            placeholder={i === 0 ? 'e.g. 24 full mock tests' : 'e.g. Detailed solutions'}
+            onFocus={() => setFocusAt(null)}
+            onChange={(e) => onChange(rows.map((x, j) => (j === i ? e.target.value : x)))}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (h.trim()) add(i) } }}
+          />
+          <IconButton icon={X} label={`Remove highlight ${i + 1}`} tone="danger" disabled={rows.length === 1 && !h} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button size="sm" variant="soft" icon={Plus} className="justify-self-start" onClick={() => add(rows.length - 1)}>Add highlight</Button>
+    </div>
+  )
+}
 
 function PackageFormModal({ pkg, onClose, onSaved }) {
   const editing = !!pkg
@@ -107,28 +147,33 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
     name: pkg?.name ?? '',
     description: pkg?.description ?? '',
     status: pkg?.status === 'published' ? 'published' : 'draft',
-    price: pkg?.price ?? 0,
+    free: !(Number(pkg?.price) > 0),
+    price: Number(pkg?.price) > 0 ? pkg.price : '',
     mrp: pkg?.mrp ?? '',
-    validityDays: pkg?.validity_days ?? '',
+    validityDays: String(pkg?.validity_days || ''),
     categoryId: idOf(pkg?.category_id),
     courseId: idOf(pkg?.course_id),
     subjectId: idOf(pkg?.subject_id),
-    highlights: (pkg?.highlights || []).join('\n'),
+    highlights: pkg?.highlights || [],
     cover_image: pkg?.cover_image ?? '',
   }))
-  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }))
+  const put = (patch) => setF((p) => ({ ...p, ...patch }))
+  const set = (k) => (e) => put({ [k]: e.target.value })
+  const price = f.free ? 0 : Number(f.price) || 0
 
   async function submit() {
     if (!f.name.trim()) throw new Error('Enter a package name.')
+    if (!f.free && price <= 0) throw new Error('Enter a price, or choose Free.')
+    if (f.validityDays && !(Number.isInteger(Number(f.validityDays)) && Number(f.validityDays) > 0)) throw new Error('Validity must be a whole number of days, or Lifetime.')
     const body = {
       name: f.name.trim(),
       description: f.description,
       status: f.status,
-      price: Number(f.price) || 0,
+      price,
       mrp: numOrNull(f.mrp),
       validityDays: numOrNull(f.validityDays),
       categoryId: f.categoryId || null,
-      highlights: f.highlights.split('\n').map((h) => h.trim()).filter(Boolean),
+      highlights: f.highlights.map((h) => h.trim()).filter(Boolean),
       cover_image: f.cover_image,
     }
     if (editing) {
@@ -142,40 +187,85 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
 
   const courseRows = withIds(courses.stale?.results)
   const subjectRows = withIds(subjects.stale?.results).filter((s) => !f.courseId || !s.course_id || idOf(s.course_id) === f.courseId)
-  const price = Number(f.price) || 0
   const mrp = Number(f.mrp) || 0
-  const off = mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0
+  const off = mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0
+  const validityChanged = editing && String(pkg.validity_days || '') !== f.validityDays
+  const published = f.status === 'published'
   const rupee = 'pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-ink-2'
+  const label = 'text-[13px] font-semibold text-ink'
 
   return (
-    <FormModal title={editing ? 'Package settings' : 'Create package'} size="lg" submitLabel={editing ? 'Save' : 'Create package'} onSubmit={submit} onClose={onClose}>
-      <div className="grid gap-6">
-        <Section title="Package details">
-          <Field label="Package name" required className="sm:col-span-2"><Input value={f.name} onChange={set('name')} placeholder="e.g. JEE Main 2027 Mock Test Series" autoFocus /></Field>
-          <Field label="Description" className="sm:col-span-2"><Textarea rows={3} value={f.description} onChange={set('description')} /></Field>
-          <Field label="Category"><CategorySelect type="packages" value={f.categoryId} onChange={(v) => setF((p) => ({ ...p, categoryId: v }))} /></Field>
-          <Field label="Status"><Select value={f.status} onChange={set('status')} options={[{ value: 'draft', label: 'Draft (hidden from students)' }, { value: 'published', label: 'Published' }]} /></Field>
+    <FormModal side title={editing ? 'Edit package' : 'Create package'} submitLabel={editing ? 'Save changes' : 'Create package'} onSubmit={submit} onClose={onClose}>
+      <div className="grid gap-3">
+        {/* how the package looks, updated while typing */}
+        <section aria-label="Preview" className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-ink/5">
+          <div className="flex gap-4 p-4">
+            <PackageCover p={{ name: f.name, exam_name: pkg?.exam_name, cover_image: f.cover_image }} className="size-20 shrink-0 rounded-xl text-lg" />
+            <div className="min-w-0 flex-1">
+              <div className={cx('line-clamp-2 leading-snug font-bold', !f.name.trim() && 'text-ink-2')}>{f.name.trim() || 'Package name'}</div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
+                <PackagePrice p={{ price, mrp }} />
+                <span className="text-xs text-ink-2">{accessText({ validity_days: f.validityDays })}</span>
+              </div>
+              <div className="mt-2"><FileField label="Add cover image" endpoint={`${PKG}upload`} preview={false} value={f.cover_image} onChange={(url) => put({ cover_image: url })} /></div>
+            </div>
+          </div>
+          <div className={cx('flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5', published ? 'border-green-200 bg-green-50' : 'border-line bg-page/60')}>
+            <span className="text-xs text-ink-2">{published ? 'Students can find and join this package.' : 'Hidden from students until you publish it.'}</span>
+            <Switch checked={published} onChange={(on) => put({ status: on ? 'published' : 'draft' })} label="Publish package" onLabel="Published" offLabel="Draft" />
+          </div>
+        </section>
+
+        <Section icon={FileText} title="Details">
+          <Field label="Package name" required><Input value={f.name} onChange={set('name')} placeholder="e.g. JEE Main 2027 Mock Test Series" autoFocus={!editing} /></Field>
+          <Field label="Description"><Textarea rows={3} value={f.description} onChange={set('description')} placeholder="What students get and who it is for" /></Field>
+        </Section>
+
+        <Section icon={IndianRupee} title="Price & access">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Segmented options={['Paid', 'Free']} value={f.free ? 'Free' : 'Paid'} onChange={(v) => put({ free: v === 'Free' })} />
+            {off > 0 && <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-bold text-green-700">{off}% off</span>}
+          </div>
+          {!f.free && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Selling price" required>
+                <div className="relative"><span className={rupee}>₹</span><Input type="number" min="1" value={f.price} onChange={set('price')} placeholder="499" className="pl-7" /></div>
+              </Field>
+              <Field label="Original price (MRP)" hint={mrp > 0 && mrp <= price ? 'Set it above the selling price to show a discount' : undefined}>
+                <div className="relative"><span className={rupee}>₹</span><Input type="number" min="0" value={f.mrp} onChange={set('mrp')} placeholder="Optional" className="pl-7" /></div>
+              </Field>
+            </div>
+          )}
+          <div role="group" aria-label="Access after joining" className="grid gap-1.5">
+            <span className={label}>Access after joining</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {VALIDITY.map(([days, text]) => (
+                <button key={text} type="button" aria-pressed={f.validityDays === days} onClick={() => put({ validityDays: days })} className={cx('h-9 rounded-lg border px-3 text-[13px] font-semibold transition', f.validityDays === days ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink-2 hover:border-brand/40 hover:text-ink')}>{text}</button>
+              ))}
+              <span className="relative w-28">
+                <Input type="number" min="1" aria-label="Access in days" value={f.validityDays} onChange={set('validityDays')} placeholder="Custom" className="h-9! pr-11" />
+                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-ink-2">days</span>
+              </span>
+            </div>
+            {validityChanged && <span className="text-xs font-medium text-amber-700">This also moves the expiry date of students who already have this package.</span>}
+          </div>
+        </Section>
+
+        <Section icon={FolderOpen} title="Organise" hint="Helps you and your students find the package">
+          <div className="grid gap-1.5">
+            <span className={label}>Category</span>
+            <CategorySelect type="packages" value={f.categoryId} onChange={(v) => put({ categoryId: v })} />
+          </div>
           {editing && (
-            <>
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Course"><Select value={f.courseId} onChange={set('courseId')} options={[{ value: '', label: 'No course' }, ...courseRows.map((c) => ({ value: c.id, label: c.title }))]} /></Field>
               <Field label="Subject"><Select value={f.subjectId} onChange={set('subjectId')} options={[{ value: '', label: 'No subject' }, ...subjectRows.map((s) => ({ value: s.id, label: s.title }))]} /></Field>
-            </>
+            </div>
           )}
         </Section>
 
-        <Section title="Pricing">
-          <Field label="Price" hint="Enter 0 for a free package">
-            <div className="relative"><span className={rupee}>₹</span><Input type="number" min="0" value={f.price} onChange={set('price')} className="pl-7" /></div>
-          </Field>
-          <Field label="Original price (MRP)" hint={off ? `Students see ${off}% off` : 'Optional, shown struck through'}>
-            <div className="relative"><span className={rupee}>₹</span><Input type="number" min="0" value={f.mrp} onChange={set('mrp')} placeholder="Optional" className="pl-7" /></div>
-          </Field>
-          <Field label="Validity (days)" hint="Leave blank for lifetime access"><Input type="number" min="1" value={f.validityDays} onChange={set('validityDays')} placeholder="Lifetime" /></Field>
-        </Section>
-
-        <Section title="Cover & highlights">
-          <Field label="Cover image" className="sm:col-span-2"><FileField endpoint={`${PKG}upload`} value={f.cover_image} onChange={(url) => setF((p) => ({ ...p, cover_image: url }))} /></Field>
-          <Field label="Highlights" hint="One per line, shown on the package card" className="sm:col-span-2"><Textarea rows={3} value={f.highlights} onChange={set('highlights')} placeholder={'24 full mock tests\nDetailed solutions'} /></Field>
+        <Section icon={Sparkles} title="Highlights" hint="Short points shown to students on the package card">
+          <HighlightsField value={f.highlights} onChange={(highlights) => put({ highlights })} />
         </Section>
       </div>
     </FormModal>
@@ -184,77 +274,275 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
 
 const LOGO_TONES = ['bg-brand-soft text-brand', 'bg-green-50 text-green-700', 'bg-amber-50 text-amber-700', 'bg-purple-50 text-purple-700', 'bg-red-50 text-red-700']
 
-/** Round logo for a package card: its cover image if it has one, else the exam's initials on a coloured circle. */
-function PackageLogo({ p }) {
-  if (p.cover_image) return <img src={p.cover_image} alt="" className="size-14 shrink-0 rounded-full border border-line object-cover" />
+/** A package's cover image, or its exam's initials on a soft colour. */
+function PackageCover({ p, className }) {
+  if (p.cover_image) return <img src={p.cover_image} alt="" loading="lazy" className={cx('object-cover', className)} />
   const label = String(p.exam_name || p.name || '?')
   const words = label.split(/[\s/()\-—&,]+/).filter(Boolean)
   const first = words[0] || '?'
   const initials = /^[A-Z0-9]{2,5}$/.test(first) ? first : words.slice(0, 2).map((w) => w[0].toUpperCase()).join('')
   const tone = LOGO_TONES[[...label].reduce((n, c) => n + c.charCodeAt(0), 0) % LOGO_TONES.length]
-  return <div className={cx('grid size-14 shrink-0 place-items-center rounded-full text-sm font-extrabold tracking-tight', tone)}>{initials}</div>
+  return <div aria-hidden="true" className={cx('grid place-items-center font-extrabold tracking-tight', tone, className)}>{initials}</div>
+}
+
+const lengthOf = (list) => (Array.isArray(list) ? list.length : 0)
+const packageCounts = (p) => [
+  { icon: ClipboardList, n: p.test_count ?? lengthOf(p.tests), noun: 'test' },
+  { icon: FileText, n: lengthOf(p.documents), noun: 'document' },
+  { icon: BookOpen, n: lengthOf(p.books), noun: 'book' },
+]
+const isEmptyPackage = (p) => packageCounts(p).every((c) => !c.n)
+const accessText = (p) => (p.validity_days ? `${p.validity_days} days access` : 'Lifetime access')
+
+function PackagePrice({ p }) {
+  const price = Number(p.price) || 0
+  if (!price) return <b className="text-green-700">Free</b>
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+      <b>{money(price)}</b>
+      {p.mrp > price && <><s className="text-xs text-ink-2">{money(p.mrp)}</s><span className="text-xs font-semibold text-green-700">{Math.round((1 - price / p.mrp) * 100)}% off</span></>}
+    </span>
+  )
+}
+
+/** The number of students in a package; opens the list of them. */
+const StudentCount = ({ p, onClick }) => (
+  <button type="button" onClick={onClick} aria-haspopup="dialog" title="Show and add students" className="relative z-10 -mx-1.5 -my-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap text-brand hover:bg-brand-soft hover:underline">
+    <Users className="size-3.5" />{plural(p.student_count ?? 0, 'student')}
+  </button>
+)
+
+function PackageCard({ p, published, saving, onPublish, onEdit, onDelete, onStudents }) {
+  return (
+    <li className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-ink/5 transition hover:border-brand/40 hover:shadow-lg">
+      <div className="flex flex-1 gap-3 p-3">
+        <PackageCover p={p} className="size-14 shrink-0 rounded-xl text-sm" />
+        <div className="min-w-0 flex-1">
+          {/* The link covers the whole card; the controls below sit above it. */}
+          <Link to={`/admin/packages/${p.id}`} title={p.name} className="line-clamp-2 text-sm leading-snug font-bold group-hover:text-brand after:absolute after:inset-0">{p.name || 'Untitled package'}</Link>
+          <p className="truncate text-xs text-ink-2">{[p.course_title, p.category_title].filter(Boolean).join(' · ') || 'No category'}</p>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
+            {isEmptyPackage(p) ? (
+              <span className="font-semibold text-amber-700">Nothing added yet</span>
+            ) : (
+              packageCounts(p).filter((c) => c.n > 0).map(({ icon: Icon, n, noun }) => <span key={noun} className="inline-flex items-center gap-1"><Icon className="size-3.5" />{plural(n, noun)}</span>)
+            )}
+            <StudentCount p={p} onClick={onStudents} />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+            <PackagePrice p={p} />
+            <span className="text-xs text-ink-2">{accessText(p)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="relative z-10 flex items-center justify-between border-t border-line bg-white py-1 pr-1.5 pl-3">
+        <Switch checked={published} disabled={saving} onChange={onPublish} label={`Publish ${p.name}`} onLabel="Published" offLabel="Draft" />
+        <div className="flex">
+          <Button size="sm" variant="ghost" icon={Pencil} className="px-2!" onClick={onEdit}>Edit</Button>
+          <Button size="sm" variant="ghost" icon={Trash2} className="px-2! text-red-600! hover:bg-red-50!" onClick={onDelete}>Delete</Button>
+        </div>
+      </div>
+    </li>
+  )
 }
 
 export function PackagesPage() {
   const navigate = useNavigate()
+  const toast = useToast()
   const [text, setText] = useState('')
   const [status, setStatus] = useState('')
   const [courseId, setCourseId] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [view, setView] = useState('Cards')
   const search = useDebounced(text.trim())
   const [page, setPage] = usePage(JSON.stringify([search, status, courseId, categoryId]))
-  const [creating, setCreating] = useState(false)
+  const [form, setForm] = useState(null) // 'new' | the package being edited
+  const [studentsOf, setStudentsOf] = useState(null) // the package whose students are showing
+  const [deleting, setDeleting] = useState(null) // the package whose deletion is being confirmed
+  const [moved, setMoved] = useState({}) // {id: published?} switched here, shown at once
+  const [saving, setSaving] = useState([])
   const courses = withIds(useApi('/api/admin/misc/courses/').stale?.results)
   const { rows: cats } = useCategories('packages')
-  const res = useApi(PKG, { page, size: 12, search, status, course_id: courseId, category_id: categoryId })
+  const res = useApi(PKG, { page, size: 12, search, status, course_id: courseId, category_id: categoryId, with_stats: true })
   const shown = res.data ?? res.stale
   const rows = withIds(shown?.data)
+  const stats = shown?.stats
+  const filtered = !!(search || courseId || categoryId)
+  const isPublished = (p) => moved[p.id] ?? p.status === 'published'
+  const forget = (id) => setMoved((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))
+
+  async function publish(p, to) {
+    setMoved((m) => ({ ...m, [p.id]: to }))
+    setSaving((s) => [...s, p.id])
+    try {
+      await request(`${PKG}${p.id}`, { method: 'PUT', body: { status: to ? 'published' : 'draft' } })
+      toast(to ? 'Package published. Students can see it now.' : 'Package moved to drafts. Students can’t find it.')
+      res.reload()
+    } catch (err) {
+      forget(p.id)
+      toast(err.message, 'bad')
+    } finally {
+      setSaving((s) => s.filter((x) => x !== p.id))
+    }
+  }
+  const reset = () => { setText(''); setCourseId(''); setCategoryId('') }
+  const create = <Button icon={Plus} onClick={() => setForm('new')}>Create package</Button>
 
   return (
-    <>
-      <PageHeader preview={false} title="Packages" subtitle="Bundle tests, documents and books for students to buy or join." actions={<Button icon={Plus} onClick={() => setCreating(true)}>Create package</Button>} />
+    // `wide-page`: the full width of the window (AdminLayout).
+    <div className="wide-page [&>div:first-child]:mb-2!">
+      <PageHeader preview={false} title="Packages" subtitle="Bundle tests, documents and books for students to buy or join." actions={create} />
+      <div className="mb-3 flex flex-col gap-2.5 xl:flex-row xl:items-center">
+        <Tabs
+          className="shrink-0 xl:border-b-0!"
+          value={status}
+          onChange={setStatus}
+          tabs={[{ id: '', label: 'All', count: stats?.all }, { id: 'published', label: 'Published', count: stats?.published }, { id: 'draft', label: 'Drafts', count: stats?.draft }]}
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <SearchInput placeholder="Search packages" value={text} onChange={(e) => setText(e.target.value)} />
+          <Select aria-label="Course" className="sm:w-40" value={courseId} onChange={(e) => setCourseId(e.target.value)} options={[{ value: '', label: 'All courses' }, ...courses.map((c) => ({ value: c.id, label: c.title }))]} />
+          <Select aria-label="Category" className="sm:w-40" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} options={[{ value: '', label: 'All categories' }, { value: 'none', label: 'No category' }, ...cats.map((c) => ({ value: c.id, label: c.title }))]} />
+          {filtered && <Button variant="ghost" onClick={reset}>Reset</Button>}
+          <div className="sm:ml-auto"><Segmented options={['Cards', 'List']} value={view} onChange={setView} /></div>
+        </div>
+      </div>
       <LoadError res={res} what="packages" />
-      <Toolbar>
-        <SearchInput placeholder="Search packages" value={text} onChange={(e) => setText(e.target.value)} />
-        <Select className="sm:w-40" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'All statuses' }, { value: 'published', label: 'Published' }, { value: 'draft', label: 'Draft' }]} />
-        <Select className="sm:w-44" value={courseId} onChange={(e) => setCourseId(e.target.value)} options={[{ value: '', label: 'All courses' }, ...courses.map((c) => ({ value: c.id, label: c.title }))]} />
-        <Select className="sm:w-44" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} options={[{ value: '', label: 'All categories' }, { value: 'none', label: 'No category' }, ...cats.map((c) => ({ value: c.id, label: c.title }))]} />
-      </Toolbar>
-      {!shown && res.loading ? (
-        <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading packages…</div></Card>
+      {!shown ? (
+        res.loading && <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading packages…</div></Card>
       ) : rows.length === 0 ? (
-        <EmptyState icon={Package} title="No packages found" text="Create a package and add tests, documents and books to it." action={<Button icon={Plus} onClick={() => setCreating(true)}>Create package</Button>} />
+        filtered || status ? (
+          <EmptyState icon={Package} title="No packages found" text="No package matches this tab and these filters." action={<Button variant="secondary" onClick={() => { reset(); setStatus('') }}>Show all packages</Button>} />
+        ) : (
+          <EmptyState icon={Package} title="No packages yet" text="Create a package and add tests, documents and books to it." action={create} />
+        )
+      ) : view === 'List' ? (
+        <div className="[&_td]:py-1.5! [&_th]:py-2!">
+          <Table
+            loading={res.loading}
+            rows={rows}
+            pagination={{ page, pageSize: 12, total: shown.total ?? 0, onPage: setPage }}
+            columns={[
+              {
+                key: 'name',
+                label: 'Package',
+                render: (p) => (
+                  <Link to={`/admin/packages/${p.id}`} className="flex items-center gap-3 hover:text-brand">
+                    <PackageCover p={p} className="size-10 shrink-0 rounded-lg text-xs" />
+                    <span className="min-w-0"><b className="block">{p.name || 'Untitled package'}</b><span className="block text-xs text-ink-2">{[p.course_title, p.category_title].filter(Boolean).join(' · ') || 'No category'}</span></span>
+                  </Link>
+                ),
+              },
+              { key: 'content', label: 'Content', render: (p) => (isEmptyPackage(p) ? <span className="text-xs font-semibold text-amber-700">Nothing added yet</span> : packageCounts(p).filter((c) => c.n > 0).map((c) => plural(c.n, c.noun)).join(', ')) },
+              { key: 'students', label: 'Students', render: (p) => <StudentCount p={p} onClick={() => setStudentsOf(p)} /> },
+              { key: 'price', label: 'Price', render: (p) => <PackagePrice p={p} /> },
+              { key: 'access', label: 'Access', render: (p) => (p.validity_days ? `${p.validity_days} days` : 'Lifetime') },
+              { key: 'status', label: 'Status', render: (p) => <Switch checked={isPublished(p)} disabled={saving.includes(p.id)} onChange={(to) => publish(p, to)} label={`Publish ${p.name}`} onLabel="Published" offLabel="Draft" /> },
+              { key: 'a', label: '', align: 'right', render: (p) => <div className="flex justify-end"><IconButton icon={Pencil} label="Edit package" tone="brand" onClick={() => setForm(p)} /><IconButton icon={Trash2} label="Delete package" tone="danger" onClick={() => setDeleting(p)} /></div> },
+            ]}
+          />
+        </div>
       ) : (
         <>
-          <div className={cx('grid gap-3 md:grid-cols-2 xl:grid-cols-3', res.loading && 'opacity-60')}>
-            {rows.map((p) => (
-              <Link key={p.id} to={`/admin/packages/${p.id}`} className="group flex items-center gap-3.5 rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5 transition hover:border-brand/40 hover:shadow-lg">
-                <PackageLogo p={p} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="truncate font-bold group-hover:text-brand" title={p.name}>{p.name || 'Untitled package'}</div>
-                    <StatusBadge status={pkgStatus(p)} />
-                  </div>
-                  <div className="mt-0.5 truncate text-xs text-ink-2">
-                    {[plural(p.test_count ?? 0, 'test'), p.course_title, p.category_title, p.validity_days ? `${p.validity_days} days` : 'Lifetime'].filter(Boolean).join(' · ')}
-                  </div>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    {Number(p.price) ? <><b className="text-sm">{money(p.price)}</b>{p.mrp > p.price && <s className="text-xs text-ink-2">{money(p.mrp)}</s>}</> : <b className="text-sm text-green-600">Free</b>}
-                  </div>
-                </div>
-                <ChevronRight className="size-5 shrink-0 text-ink-2 transition group-hover:translate-x-0.5 group-hover:text-brand" />
-              </Link>
-            ))}
-          </div>
-          {(shown?.total ?? 0) > 12 && <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={12} total={shown.total} onPage={setPage} /></div>}
+          <ul className={cx('grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4', res.loading && 'opacity-60')}>
+            {rows.map((p) => <PackageCard key={p.id} p={p} published={isPublished(p)} saving={saving.includes(p.id)} onPublish={(to) => publish(p, to)} onEdit={() => setForm(p)} onDelete={() => setDeleting(p)} onStudents={() => setStudentsOf(p)} />)}
+          </ul>
+          {(shown.total ?? 0) > 12 && <div className="mt-3 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={12} total={shown.total} onPage={setPage} /></div>}
         </>
       )}
-      {creating && <PackageFormModal onClose={() => setCreating(false)} onSaved={(id) => navigate(`/admin/packages/${id}`)} />}
-    </>
+      {studentsOf && (
+        <SidePanel title="Students" subtitle={`${studentsOf.name || 'Untitled package'} · ${accessText(studentsOf)}`} onClose={() => setStudentsOf(null)}>
+          <PackageStudents pkgId={studentsOf.id} validityDays={studentsOf.validity_days} onNotice={(n) => { toast(n.text); res.reload() }} />
+        </SidePanel>
+      )}
+      {deleting && (
+        <ConfirmModal
+          title="Delete package?"
+          message={<><b className="text-ink">{deleting.name || 'Untitled package'}</b> will be deleted{deleting.student_count > 0 && <>, and its {plural(deleting.student_count, 'student')} will lose access</>}. Its tests, documents and books are not deleted. This can&apos;t be undone.</>}
+          onConfirm={async () => {
+            await request(`${PKG}${deleting.id}`, { method: 'DELETE' })
+            setDeleting(null)
+            toast('Package deleted.')
+            // That was the last one on this page: show the page before it.
+            if (rows.length === 1 && page > 1) setPage(page - 1)
+            else res.reload()
+          }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+      {form && (
+        <PackageFormModal
+          pkg={form === 'new' ? null : form}
+          onClose={() => setForm(null)}
+          onSaved={(id) => {
+            if (form === 'new') return navigate(`/admin/packages/${id}`)
+            forget(id)
+            setForm(null)
+            toast('Package saved.')
+            res.reload()
+          }}
+        />
+      )}
+    </div>
   )
 }
 
-function PackageStudents({ pkgId, onNotice }) {
+/** When a student's access ends: the enrolment date plus the package's validity, with the days left. */
+function AccessEnds({ joined, days }) {
+  if (!Number(days)) return 'Lifetime'
+  const from = toDate(joined)
+  if (!from) return '—'
+  const end = new Date(from)
+  end.setDate(end.getDate() + Number(days))
+  const left = Math.ceil((end - new Date()) / 86400000)
+  return (
+    <span className="whitespace-nowrap">
+      {fmtDate(end)}
+      <span className={cx('block text-xs font-semibold', left <= 0 ? 'text-red-600' : left <= 30 ? 'text-amber-700' : 'text-green-700')}>{left <= 0 ? 'Expired' : `${plural(left, 'day')} left`}</span>
+    </span>
+  )
+}
+
+/** Pick students to enroll in a package, by name or by course and subject. */
+function EnrollModal({ pkgId, onEnrolled, onClose }) {
+  const [courseId, setCourseId] = useState('')
+  const [subjectId, setSubjectId] = useState('')
+  const courses = withIds(useApi('/api/admin/misc/courses/').stale?.results)
+  const allSubjects = withIds(useApi('/api/admin/misc/subjects/').stale?.results)
+  const subjects = allSubjects.filter((x) => !courseId || !x.course_id || idOf(x.course_id) === courseId)
+  const nameOf = (list, id) => { const x = list.find((c) => c.id === idOf(id)); return x && (x.title || x.name) }
+  const options = (all, list) => [{ value: '', label: all }, ...list.map((c) => ({ value: c.id, label: c.title || c.name || 'Untitled' }))]
+  return (
+    <PickModal
+      title="Enroll students"
+      path="/api/admin/students/"
+      pageSize={50}
+      query={(p, q) => ({ page: p, limit: 50, search: q, class_id: courseId, subject_id: subjectId, for_package: pkgId })}
+      filterKey={`${courseId}|${subjectId}`}
+      filters={
+        <>
+          <Select aria-label="Course" className="sm:w-40" value={courseId} onChange={(e) => { setCourseId(e.target.value); setSubjectId('') }} options={options('All courses', courses)} />
+          <Select aria-label="Subject" className="sm:w-40" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} options={options('All subjects', subjects)} />
+        </>
+      }
+      rows={(d) => withIds(d.results)}
+      total={(d) => d.total}
+      searchPlaceholder="Name, email or mobile"
+      submitLabel="Enroll"
+      columns={[
+        { key: 'name', label: 'Student', render: (r) => <Person name={[r.firstname, r.lastname].filter(Boolean).join(' ') || r.email} sub={r.email} /> },
+        { key: 'course', label: 'Course', render: (r) => <>{nameOf(courses, r.class_id) || '—'}{nameOf(allSubjects, r.subject_id) && <span className="block text-xs text-ink-2">{nameOf(allSubjects, r.subject_id)}</span>}</> },
+      ]}
+      onSubmit={async (ids) => {
+        const r = await request(`${PKG}${pkgId}/students/bulk-enroll`, { method: 'POST', body: { student_ids: ids } })
+        onEnrolled(r?.results?.enrolled ?? r?.results?.added ?? ids.length)
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
+function PackageStudents({ pkgId, validityDays, onNotice }) {
   const [text, setText] = useState('')
   const search = useDebounced(text.trim())
   const [page, setPage] = usePage(search)
@@ -280,30 +568,21 @@ function PackageStudents({ pkgId, onNotice }) {
         empty="No students enrolled yet."
         pagination={{ page, pageSize: 20, total: shown?.total ?? 0, onPage: setPage }}
         columns={[
-          { key: 'name', label: 'Student', render: (r) => <Link to={`/admin/students/${r.id}`}><Person name={[r.firstname, r.lastname].filter(Boolean).join(' ') || r.email || 'Unnamed'} sub={r.email} /></Link> },
-          { key: 'mobile', label: 'Mobile', render: (r) => r.mobile || '—' },
-          { key: 'join', label: 'Enrolled', render: (r) => fmtDate(r.join_date) },
+          { key: 'name', label: 'Student', render: (r) => <Link to={`/admin/students/${r.id}`}><Person name={[r.firstname, r.lastname].filter(Boolean).join(' ') || r.email || 'Unnamed'} sub={<>{r.email}{r.mobile && <span className="block">{r.mobile}</span>}</>} /></Link> },
+          { key: 'join', label: 'Enrolled', render: (r) => <span className="whitespace-nowrap">{fmtDate(r.join_date)}</span> },
+          { key: 'ends', label: 'Expires', render: (r) => <AccessEnds joined={r.join_date} days={validityDays} /> },
           { key: 'a', label: '', align: 'right', render: (r) => <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => setConfirm([r.id])} /> },
         ]}
       />
       {enrolling && (
-        <PickModal
-          title="Enroll students"
-          path="/api/admin/students/"
-          query={(p, q) => ({ page: p, limit: 10, search: q, for_package: pkgId })}
-          rows={(d) => withIds(d.results)}
-          total={(d) => d.total}
-          searchPlaceholder="Search by name, email or mobile"
-          submitLabel="Enroll"
-          columns={[{ key: 'name', label: 'Student', render: (r) => <Person name={[r.firstname, r.lastname].filter(Boolean).join(' ') || r.email} sub={r.email} /> }]}
-          onSubmit={async (ids) => {
-            const r = await request(`${PKG}${pkgId}/students/bulk-enroll`, { method: 'POST', body: { student_ids: ids } })
+        <EnrollModal
+          pkgId={pkgId}
+          onClose={() => setEnrolling(false)}
+          onEnrolled={(added) => {
             setEnrolling(false)
-            const added = r?.results?.enrolled ?? r?.results?.added ?? ids.length
             onNotice({ tone: 'success', text: `${plural(added, 'student')} enrolled.` })
             res.reload()
           }}
-          onClose={() => setEnrolling(false)}
         />
       )}
       {confirm && (
@@ -595,7 +874,7 @@ export function PackageDetailPage() {
         <div className="min-w-0">
           {tab === 'students' ? (
             <Card title="Enrolled students">
-              <PackageStudents pkgId={id} onNotice={(n) => { setNotice(n); enrolled.reload() }} />
+              <PackageStudents pkgId={id} validityDays={p.validity_days} onNotice={(n) => { setNotice(n); enrolled.reload() }} />
             </Card>
           ) : tab === 'tests' ? (
             <FolderTests

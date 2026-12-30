@@ -10,12 +10,9 @@
 export const DEFAULT_API_URL = 'https://cloudapi.examrankers.com'
 
 import { getSession, setSession } from '../../api/client'
-import { getVendor } from './vendor'
 
-// A vendor picked at login (see vendor.js) wins; otherwise dev uses the Vite proxy and prod the build's URL.
-// Read on every call so switching vendor needs no reload. (A vendor API must allow this origin in CORS.)
-const baseUrl = () =>
-  (getVendor()?.apiUrl || (import.meta.env.DEV ? '' : import.meta.env.VITE_API_URL || DEFAULT_API_URL)).replace(/\/+$/, '')
+// Dev uses the Vite proxy, a production build its own URL.
+const BASE_URL = (import.meta.env.DEV ? '' : import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
 // The admin token is the app-wide session (src/api/client.js) when its role is
 // "admin": one sign-in at a time across the student, admin and superadmin
 // panels, and superadmin's "Open admin panel" lands here already signed in.
@@ -55,7 +52,7 @@ function errorMessage(data, status) {
 }
 
 function buildUrl(path, query) {
-  let url = baseUrl() + path
+  let url = BASE_URL + path
   if (query) {
     const qs = new URLSearchParams()
     Object.entries(query).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)))
@@ -130,7 +127,7 @@ export function upload(path, file, fields = {}) {
 }
 
 /** Public site (student pages, share links). Same host as the API. */
-export const SITE_URL = (getVendor()?.apiUrl || import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
+export const SITE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
 
 /** Full URL of an API path (for the rare call that needs raw fetch, eg. reading a stream). */
-export const apiUrl = (path) => baseUrl() + path
+export const apiUrl = (path) => BASE_URL + path

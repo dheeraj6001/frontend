@@ -1,5 +1,5 @@
 // Admin sign-in against the backend (backend/app/controllers/auth/authController.py):
-//   POST /auth/admin-login  {email, password}  →  {status, token, user}
+//   POST /auth/admin-login  {email, password, site, institute}  →  {status, token, user}
 // The token is a JWT with role "admin" (institute owner, or a staff login with `staff_id` + `permissions`).
 import { useSyncExternalStore } from 'react'
 
@@ -95,8 +95,12 @@ export function currentUser() {
   return cachedUser
 }
 
-export async function login(email, password) {
-  const res = await request('/auth/admin-login', { method: 'POST', body: { email, password } })
+/** {found, name}: whether the address this page is open on is an institute's own. */
+export const siteInstitute = () => request('/auth/institute', { query: { site: window.location.host } })
+
+/** The account must belong to the institute of `code` (or, without one, of the address this page is open on). */
+export async function login(email, password, code = '') {
+  const res = await request('/auth/admin-login', { method: 'POST', body: { email, password, site: window.location.host, institute: code } })
   if (!res || !res.token) throw new Error('Login failed')
   // Backend may send the vendor's enabled features as `features` / `modules` (top level or on `user`).
   const list = res.features ?? res.modules ?? res.user?.features ?? res.user?.modules

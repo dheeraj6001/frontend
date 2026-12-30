@@ -41,6 +41,22 @@ export function contentOf(q) {
   }
 }
 
+export const langLabel = (code) => LANGS.find((l) => l.value === code)?.label || String(code).toUpperCase()
+
+/** Every language of a stored question: {en: {question, options, solution, instruction, passage}, hi: {…}}, main language first. */
+export function contentsOf(q) {
+  const data = q?.questionData && typeof q.questionData === 'object' ? q.questionData : {}
+  const main = contentOf(q)
+  const codes = Object.keys(data)
+  if (!codes.length) codes.push(main.lang)
+  return Object.fromEntries(
+    codes.map((code, i) => {
+      const { question, options, solution, instruction, passage } = i ? contentOf({ questionData: { [code]: data[code] } }) : main
+      return [code.toLowerCase(), { question, options, solution, instruction, passage }]
+    }),
+  )
+}
+
 /** [positive, negative] marks, reading every shape the backend has used. */
 export function marksOf(q) {
   const m = q?.marks

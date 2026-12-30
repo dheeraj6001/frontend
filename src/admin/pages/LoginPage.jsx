@@ -1,8 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { getVendor, resolveVendor, setVendor } from '../api/vendor'
-import { login } from '../auth/auth'
+import { login, siteInstitute } from '../auth/auth'
 import { MENU } from '../data/menu'
 import { homePath } from '../lib/features'
 import BrandMark from '../components/BrandMark'
@@ -13,28 +12,58 @@ const inputWrap =
   'focus-within:border-brand focus-within:bg-white focus-within:ring-4 focus-within:ring-brand/10'
 const input = 'h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-2/70'
 
+const CODE_KEY = 'institute_code' // the code last used here
+const savedCode = () => {
+  try {
+    return localStorage.getItem(CODE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [code, setCode] = useState(getVendor()?.code || '')
+  // The institute whose address this is: undefined while asking, {found: false} on a shared address.
+  const [site, setSite] = useState()
+  const [byCode, setByCode] = useState(false) // on an institute's address, but logging in to another
+  const [code, setCode] = useState(savedCode)
+  const askCode = site && (!site.found || byCode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState(location.state?.expired ? 'Your session expired. Please log in again.' : '')
   const [loading, setLoading] = useState(false)
 
+  useEffect(() => {
+    let stopped = false
+    // On a slow connection, ask for the code meanwhile.
+    const slow = setTimeout(() => setSite((s) => s || { found: false }), 1500)
+    siteInstitute()
+      .catch(() => ({ found: false }))
+      .then((s) => !stopped && setSite(s))
+    return () => {
+      stopped = true
+      clearTimeout(slow)
+    }
+  }, [])
+
   const submit = async (e) => {
     e.preventDefault()
     setError('')
-    if (!code.trim() && getVendor()) setVendor(null) // empty code = back to the default API
     if (!email.trim() || !password) {
       setError('Please enter your email and password.')
       return
     }
     setLoading(true)
     try {
-      if (code.trim()) setVendor(await resolveVendor(code))
-      const u = await login(email.trim(), password)
+      const typed = askCode ? code.trim() : ''
+      const u = await login(email.trim(), password, typed)
+      try {
+        if (typed) localStorage.setItem(CODE_KEY, typed)
+      } catch {
+        /* storage blocked */
+      }
       navigate(location.state?.from || homePath(MENU, u?.features), { replace: true })
     } catch (err) {
       setError(err.status === 401 ? 'Wrong email or password.' : err.message)
@@ -73,7 +102,9 @@ export default function LoginPage() {
               <BrandMark />
             </div>
             <h2 className="text-[28px] font-extrabold tracking-tight">Welcome back</h2>
-            <p className="text-ink-2">Log in to your admin dashboard</p>
+            <p className="text-ink-2">
+              {site?.found && site.name && !byCode ? <>Log in to <b className="text-ink">{site.name}</b></> : 'Log in to your admin dashboard'}
+            </p>
           </div>
 
           {error && (
@@ -83,20 +114,23 @@ export default function LoginPage() {
             </div>
           )}
 
-          <label className="grid gap-2">
-            <span className="text-sm font-semibold">Institute code</span>
-            <div className={inputWrap}>
-              <Icon name="lock" size={18} />
-              <input
-                className={input + ' uppercase'}
-                autoComplete="organization"
-                placeholder="e.g. DEMO"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                autoFocus
-              />
-            </div>
-          </label>
+          {askCode && (
+            <label className="grid gap-2">
+              <span className="text-sm font-semibold">Institute code or site address</span>
+              <div className={inputWrap}>
+                <Icon name="lock" size={18} />
+                <input
+                  className={input}
+                  autoComplete="organization"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="e.g. ALPHA or school.example.com"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                />
+              </div>
+            </label>
+          )}
 
           <label className="grid gap-2">
             <span className="text-sm font-semibold">Email</span>
@@ -145,6 +179,11 @@ export default function LoginPage() {
             {loading ? 'Logging in…' : 'Log in'}
           </button>
 
+          {site?.found && (
+            <button type="button" className="text-center text-[13px] font-semibold text-brand hover:underline" onClick={() => { setByCode(!byCode); setError('') }}>
+              {byCode ? `Log in to ${site.name || 'this institute'} instead` : 'Use an institute code instead'}
+            </button>
+          )}
           <p className="text-center text-[13px] text-ink-2">Staff accounts use the email and password their admin created.</p>
         </form>
       </main>

@@ -4,6 +4,13 @@
 import { request } from '../api/client'
 
 // ---- Overview (JSON twins of the server-rendered pages) ----
+// A test's share link (/student/join?invite=…): backend TestInviteService.py
+const invitePost = (path) => (body) => request(`/auth/test-invite${path}`, { method: 'POST', body })
+export const getInvite = (invite) => invitePost('')({ invite })
+export const joinInvite = (invite) => invitePost('/join')({ invite })
+export const loginInvite = invitePost('/login')
+export const signupInvite = invitePost('/signup')
+
 export const getMe = () => request('/api/student/overview/me')
 export const getDashboard = () => request('/api/student/overview/dashboard')
 export const getReports = () => request('/api/student/overview/reports')

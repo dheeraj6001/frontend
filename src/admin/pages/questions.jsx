@@ -1,14 +1,15 @@
 // Question bank, question editor, imports, passages and the AI generator.
 // Backend: controllers/admin/questionsController.py (/api/admin/questions), passagesController.py,
 // geminiController.py (/api/admin/gemini), testsController.py (subjects, attach).
-import { BarChart3, Check, CircleCheck, CircleX, Copy, FileStack, FileText, FileUp, Pencil, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, CircleCheck, CircleX, Copy, FileStack, FileText, FileUp, Pencil, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { apiUrl, getToken, request } from '../api/client'
 import { useApi } from '../api/useApi'
 import { ConfirmModal, DetailState, FormModal, LoadError, PageNotice } from '../components/dialogs'
-import RichText, { Html } from '../components/RichText'
+import QuestionEditor from '../components/QuestionEditor'
+import { Html } from '../components/RichText'
 import {
   Badge,
   Button,
@@ -25,6 +26,7 @@ import {
   SearchInput,
   Segmented,
   Select,
+  SidePanel,
   StatCard,
   StatGrid,
   StatusBadge,
@@ -36,7 +38,7 @@ import {
 } from '../components/ui'
 import { idOf, plainText, plural, withIds } from '../lib/format'
 import { useDebounced, usePage, useSelection } from '../lib/hooks'
-import { cap, contentOf, correctIndexes, DIFF_TONE, DIFFICULTIES, LANGS, marksOf, Q_TYPES, subjectRows, TYPE_TONE, typeOf } from '../lib/questions'
+import { cap, contentOf, contentsOf, correctIndexes, DIFF_TONE, DIFFICULTIES, langLabel, LANGS, marksOf, Q_TYPES, subjectRows, TYPE_TONE, typeOf } from '../lib/questions'
 
 const QAPI = '/api/admin/questions/'
 const PAGE_SIZE = 20
@@ -78,7 +80,7 @@ function AddToTestModal({ ids, onClose, onDone }) {
         <Select value={testId} onChange={(e) => setTestId(e.target.value)} options={[{ value: '', label: tests.stale ? 'Choose a test…' : 'Loading…' }, ...withIds(tests.stale?.data).map((t) => ({ value: t.id, label: t.test_name || 'Untitled test' }))]} />
       </Field>
       {testId && (
-        <Field label="Subject (section)" required hint={detail.loading ? 'Loading…' : !subjects.length ? 'This test has no subjects yet.' : undefined}>
+        <Field label="Subject (section)" required hint={detail.loading ? 'Loading…' : detail.error ? detail.error.message : !subjects.length ? <>This test has no subjects yet. <Link to={`/admin/tests/${testId}`} className="text-brand underline">Open it to add one</Link>.</> : undefined}>
           <Select value={sid} onChange={(e) => setSubjectId(e.target.value)} options={subjects.map((s) => ({ value: s.subject_id, label: s.subject_name || 'Untitled' }))} />
         </Field>
       )}
@@ -277,6 +279,7 @@ export function QuestionsPage() {
                       <Badge tone={TYPE_TONE[t.doc]}>{t.label}</Badge>
                       {q.subject_id && <Badge>{subjectName[idOf(q.subject_id)] || 'Subject'}</Badge>}
                       <DifficultyBadge value={q.difficulty} />
+                      {Object.keys(q.questionData || {}).length > 1 && <Badge>{Object.keys(q.questionData).map(langLabel).join(' + ')}</Badge>}
                       <Badge>+{pos} / −{neg}</Badge>
                       {mine && (q.approved === false ? <Badge tone="amber" dot>Unapproved</Badge> : <Badge tone="green" dot>Approved</Badge>)}
                     </div>
@@ -332,33 +335,132 @@ export function QuestionsPage() {
 const KEYS = 'ABCDEFGHIJ'
 const blankOptions = (n) => Array.from({ length: n }, () => '')
 
-/** Form state from a stored question (or a blank one). */
+const TRUE_FALSE = { en: ['True', 'False'], hi: ['सही', 'गलत'], gn: ['Richtig', 'Falsch'] }
+const trueFalse = (lang) => TRUE_FALSE[lang] || TRUE_FALSE.en
+const blankContent = (options) => ({ question: '', options, solution: '', instruction: '', passage: '' })
+/** Apply fn(block, lang) to every language of a form's content. */
+const eachLang = (content, fn) => Object.fromEntries(Object.entries(content).map(([lang, c]) => [lang, fn(c, lang)]))
+
+/** Form state from a stored question (or a blank one). `content` has one block per language; `lang` is the one being edited. */
 function formFrom(doc) {
-  const c = contentOf(doc || {})
   const t = typeOf(doc || {})
   const [pos, neg] = marksOf(doc || {})
+  const stored = contentsOf(doc || {})
+  // The answer is shared, so every language has the same number of options.
+  const count = Math.max(...Object.values(stored).map((c) => c.options.length)) || 4
+  const content = eachLang(stored, (c, lang) => ({
+    ...c,
+    options: t.value === 'TrueFalse' && !c.options.length ? trueFalse(lang) : [...c.options, ...blankOptions(count - c.options.length)],
+  }))
   return {
     type: doc ? t.value : 'MCQ',
     difficulty: String(doc?.difficulty || 'medium').toLowerCase(),
     subject_id: idOf(doc?.subject_id),
     topic_id: idOf(doc?.topic_id),
-    lang: c.lang || 'en',
-    question: c.question || '',
-    options: t.value === 'TrueFalse' && !c.options.length ? ['True', 'False'] : c.options.length ? c.options : blankOptions(4),
+    lang: Object.keys(content)[0],
+    content,
     correct: correctIndexes(doc),
     natValue: doc?.answer?.value ?? '',
     subjectiveText: doc?.answer?.text ?? '',
-    solution: c.solution || '',
-    instruction: c.instruction || '',
-    passageMode: doc?.passage_id ? 'existing' : c.passage ? 'new' : 'none',
+    passageMode: doc?.passage_id ? 'existing' : Object.values(content).some((c) => c.passage) ? 'new' : 'none',
     passage_id: idOf(doc?.passage_id),
-    passage: c.passage || '',
     positive: pos,
     negative: neg,
   }
 }
 
 const hasContent = (html) => /<(img|iframe|video|audio|math|svg|table)\b/i.test(html || '') || plainText(html) !== ''
+
+/** Card with less padding, and its title closer to the content. */
+const TIGHT = 'p-3.5! [&>div:first-child]:mb-2!'
+
+/** A labelled set of buttons where one is chosen. Not a <Field>: its <label> would pass clicks on the text to the first button. */
+function ChoiceGroup({ label, options, value, onChange, className }) {
+  return (
+    <div role="group" aria-label={label} className="grid content-start gap-1.5">
+      <span className="text-[13px] font-semibold text-ink">{label}</span>
+      <div className={cx('grid gap-2', className)}>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              'flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2 text-[13px] font-semibold whitespace-nowrap transition',
+              value === o.value ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink',
+            )}
+          >
+            {o.dot && <span className={cx('size-2 shrink-0 rounded-full', o.dot)} />}
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** What still has to be written in one language of the question, or ''. */
+function missingIn(c, isChoice) {
+  if (!hasContent(c.question)) return 'Enter the question text.'
+  const empty = isChoice ? c.options.findIndex((o) => !hasContent(o)) : -1
+  return empty >= 0 ? `Option ${KEYS[empty]} is empty.` : ''
+}
+
+/** Tabs for the question's languages, with buttons to add the others. */
+function LanguageBar({ content, lang, isChoice, onPick, onAdd, onRemove }) {
+  const codes = Object.keys(content)
+  return (
+    <div role="group" aria-label="Languages" className="flex flex-wrap items-center gap-2">
+      {codes.map((code) => {
+        const on = code === lang
+        const done = !missingIn(content[code], isChoice)
+        return (
+          <span key={code} className={cx('inline-flex h-9 items-center rounded-lg border text-[13px] font-semibold', on ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-white text-ink-2')}>
+            <button type="button" aria-pressed={on} onClick={() => onPick(code)} title={done ? 'Complete' : 'Not complete yet'} className={cx('flex h-full items-center gap-1.5 pl-3', codes.length > 1 ? 'pr-1' : 'pr-3')}>
+              <span className={cx('size-2 shrink-0 rounded-full', done ? 'bg-green-500' : 'bg-amber-500')} />
+              {langLabel(code)}
+              <span className="sr-only">{done ? '(complete)' : '(not complete)'}</span>
+            </button>
+            {codes.length > 1 && (
+              <button type="button" onClick={() => onRemove(code)} aria-label={`Remove ${langLabel(code)}`} title={`Remove ${langLabel(code)}`} className="mr-1 grid size-6 place-items-center rounded-md opacity-60 hover:bg-red-50 hover:text-red-600 hover:opacity-100"><X className="size-3.5" /></button>
+            )}
+          </span>
+        )
+      })}
+      {LANGS.filter((l) => !content[l.value]).map((l) => (
+        <button key={l.value} type="button" onClick={() => onAdd(l.value)} aria-label={`Add ${l.label}`} className="inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-line px-3 text-[13px] font-semibold text-ink-2 hover:border-brand/40 hover:text-brand"><Plus className="size-3.5" />{l.label}</button>
+      ))}
+    </div>
+  )
+}
+const DIFF_DOT = { easy: 'bg-green-500', medium: 'bg-amber-500', hard: 'bg-red-500' }
+
+/** The question as a student sees it. */
+function StudentPreview({ form: f, passage, isChoice }) {
+  if (!hasContent(f.question)) return <Card><p className="py-10 text-center text-sm text-ink-2">Write the question first, then preview it here.</p></Card>
+  return (
+    <Card>
+      <div className="grid gap-4 text-[15px] [&_img]:max-h-none!">
+        {hasContent(passage) && <Html html={passage} className="rounded-xl bg-page p-4 text-sm leading-relaxed" />}
+        {f.instruction && <i className="text-sm text-ink-2">{f.instruction}</i>}
+        <Html html={f.question} className="font-medium" />
+        {isChoice && (
+          <ol className="grid gap-2">
+            {f.options.map((o, i) => (
+              <li key={i} className="flex items-start gap-3 rounded-xl border border-line px-3 py-2.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-page text-xs font-bold text-ink-2">{KEYS[i]}</span>
+                <Html html={o} className="min-w-0 flex-1" />
+              </li>
+            ))}
+          </ol>
+        )}
+        {f.type === 'NAT' && <div className="w-56 rounded-xl border border-line px-3 py-2.5 text-sm text-ink-2">Enter a number</div>}
+        {f.type === 'SUBJECTIVE' && <div className="min-h-28 rounded-xl border border-line px-3 py-2.5 text-sm text-ink-2">Write your answer</div>}
+      </div>
+    </Card>
+  )
+}
 
 export function QuestionEditorPage({ mode = 'new' }) {
   const { id } = useParams()
@@ -377,62 +479,116 @@ export function QuestionEditorPage({ mode = 'new' }) {
   const [state, setState] = useState({ loadedFor: null, form: formFrom(null), v: 0 })
   const loadKey = editing ? idOf(loaded?._id) || null : 'new'
   const f = state.loadedFor === loadKey ? state.form : { ...formFrom(loaded), ...(intoSubject && !editing ? { subject_id: intoSubject } : {}) }
-  const setF = (patch) => setState((st) => ({ ...st, loadedFor: loadKey, form: { ...f, ...(typeof patch === 'function' ? patch(f) : patch) } }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const setF = (patch) => {
+    setError('') // it was about the form as it stood before this edit
+    setState((st) => ({ ...st, loadedFor: loadKey, form: { ...f, ...(typeof patch === 'function' ? patch(f) : patch) } }))
+  }
   const [saved, setSaved] = useState('')
+  const [view, setView] = useState('Write')
+  const [removing, setRemoving] = useState(null) // language whose removal is being confirmed
+  const [extras, setExtras] = useState(null) // passage & instruction open? null: open if either is filled in
 
   if (editing && !loaded) return <DetailState res={doc} back={{ to: '/admin/questions', label: 'Question bank' }} what="this question" icon={FileStack} />
 
   const isChoice = !['NAT', 'SUBJECTIVE'].includes(f.type)
   const multi = ['MAQ', 'VMAQ'].includes(f.type)
   const resetKey = `${loadKey}|${f.lang}|${state.v}`
+  const c = f.content[f.lang]
+  const langs = Object.keys(f.content)
+  const setC = (patch) => setF({ content: { ...f.content, [f.lang]: { ...c, ...patch } } })
+  // Translating: the main language is shown as a reference beside the empty fields.
+  const main = f.lang !== langs[0] ? f.content[langs[0]] : null
+  const hasInstruction = Object.values(f.content).some((x) => x.instruction)
+  const extrasOpen = extras ?? (f.passageMode !== 'none' || hasInstruction)
+  const setExtra = (patch) => { setExtras(true); setF(patch) } // stays open while its fields are being cleared
+  const libraryPassage = f.passageMode === 'existing' ? withIds(passages.stale?.data).find((p) => p.id === f.passage_id) : null
+  // A library passage without this language falls back to one it has; one not in the loaded list, to what the question stored.
+  const libraryText = (lang) => [libraryPassage?.texts?.[lang], ...Object.values(libraryPassage?.texts || {}), f.content[lang].passage].find(hasContent) || ''
+  const previewPassage = f.passageMode === 'new' ? c.passage : f.passageMode === 'existing' ? libraryText(f.lang) : ''
 
   function setType(type) {
     setF((p) => {
-      let options = p.options
-      if (type === 'TrueFalse') options = ['True', 'False']
-      else if (type === 'VMAQ' && options.length < 5) options = [...options, ...blankOptions(5 - options.length)]
-      else if (p.type === 'TrueFalse') options = blankOptions(4)
+      const content = eachLang(p.content, (x, lang) => {
+        let options = x.options
+        if (type === 'TrueFalse') options = p.type === 'TrueFalse' ? options : trueFalse(lang)
+        else if (p.type === 'TrueFalse') options = blankOptions(type === 'VMAQ' ? 5 : 4)
+        else if (type === 'VMAQ' && options.length < 5) options = [...options, ...blankOptions(5 - options.length)]
+        return { ...x, options }
+      })
       const correct = ['MAQ', 'VMAQ'].includes(type) ? p.correct : p.correct.slice(0, 1)
-      return { type, options, correct }
+      return { type, content, correct }
     })
   }
   const toggleCorrect = (i) => setF((p) => ({ correct: multi ? (p.correct.includes(i) ? p.correct.filter((x) => x !== i) : [...p.correct, i].sort()) : [i] }))
 
+  const setOptions = (fn) => ({ content: eachLang(f.content, (x) => ({ ...x, options: fn(x.options) })) })
+  const addLang = (code) => {
+    setF({ lang: code, content: { ...f.content, [code]: blankContent(f.type === 'TrueFalse' ? trueFalse(code) : c.options.map(() => '')) } })
+    setView('Write')
+  }
+  const removeLang = (code) => {
+    const content = Object.fromEntries(Object.entries(f.content).filter(([k]) => k !== code))
+    setF({ content, lang: code === f.lang ? Object.keys(content)[0] : f.lang })
+    setRemoving(null)
+  }
+  const isWritten = (code) => {
+    const x = f.content[code]
+    return [x.question, x.solution, x.instruction, x.passage, ...(f.type === 'TrueFalse' ? [] : x.options)].some(hasContent)
+  }
+  /** Fill what is still empty in this language from the main one (numbers, formulas and images need no translation). */
+  const copyFromMain = () => {
+    const pick = (mine, theirs) => (hasContent(mine) ? mine : theirs)
+    setC({ question: pick(c.question, main.question), solution: pick(c.solution, main.solution), instruction: pick(c.instruction, main.instruction), passage: pick(c.passage, main.passage), options: c.options.map((o, i) => pick(o, main.options[i])) })
+    setState((st) => ({ ...st, v: st.v + 1 })) // reload the editors
+  }
+
   async function save(another) {
-    const L = f.lang
+    const badLang = langs.find((l) => missingIn(f.content[l], isChoice))
     const problem = !f.subject_id
       ? 'Choose a subject.'
-      : !hasContent(f.question)
-        ? 'Enter the question text.'
-        : isChoice && f.options.findIndex((o) => !hasContent(o)) >= 0
-          ? `Option ${KEYS[f.options.findIndex((o) => !hasContent(o))]} is empty.`
-          : isChoice && !f.correct.length
+      : badLang
+        ? langs.length > 1
+          ? `${langLabel(badLang)}: ${missingIn(f.content[badLang], isChoice)} Finish it, or remove ${langLabel(badLang)}.`
+          : missingIn(f.content[badLang], isChoice)
+        : isChoice && !f.correct.length
             ? 'Mark the correct answer.'
             : f.type === 'NAT' && (f.natValue === '' || isNaN(Number(f.natValue)))
               ? 'Enter the numerical answer.'
               : f.passageMode === 'existing' && !f.passage_id
                 ? 'Choose a passage, or switch to New passage.'
                 : ''
-    if (problem) return setError(problem)
+    if (problem) {
+      if (f.subject_id && badLang) {
+        setF({ lang: badLang })
+        setView('Write')
+      }
+      return setError(problem)
+    }
 
+    // {en: …, hi: …} of one field, leaving out the languages where it is empty.
+    const texts = (get) => Object.fromEntries(langs.map((l) => [l, get(f.content[l], l)]).filter(([, v]) => hasContent(v)))
+    const some = (map) => Object.keys(map).length > 0
     const payload = {
       q_type: f.type,
       difficulty: f.difficulty,
       subject_id: f.subject_id,
       ...(f.topic_id ? { topic_id: f.topic_id } : {}),
-      question: { [L]: f.question },
+      all_languages: true, // these are all the question's languages: one left out was removed
+      question: texts((x) => x.question),
       options: [],
       answers: {},
       marks: { positive: Number(f.positive) || 0, negative: Number(f.negative) || 0 },
     }
-    if (hasContent(f.solution)) payload.solution = { [L]: f.solution }
-    if (f.instruction.trim()) payload.instruction = { [L]: f.instruction }
-    if (f.type === 'SUBJECTIVE') payload.answers = { type: 'text', value: { [L]: f.subjectiveText } }
+    const solution = texts((x) => x.solution)
+    const instruction = texts((x) => x.instruction)
+    if (some(solution)) payload.solution = solution
+    if (some(instruction)) payload.instruction = instruction
+    if (f.type === 'SUBJECTIVE') payload.answers = { type: 'text', value: f.subjectiveText }
     else if (f.type === 'NAT') payload.answers = { type: 'number', value: Number(f.natValue) }
     else {
-      payload.options = f.options.map((text, i) => ({ key: KEYS[i], text: { [L]: text } }))
+      payload.options = c.options.map((_, i) => ({ key: KEYS[i], text: texts((x) => x.options[i]) }))
       payload.answers = { type: 'option', value: f.correct.map((i) => KEYS[i]) }
     }
 
@@ -441,20 +597,22 @@ export function QuestionEditorPage({ mode = 'new' }) {
     setSaved('')
     try {
       if (f.passageMode === 'existing') {
-        const p = withIds(passages.stale?.data).find((x) => x.id === f.passage_id)
-        payload.passage = { [L]: p?.texts?.[L] ?? Object.values(p?.texts || {})[0] ?? '' }
+        payload.passage = texts((_, l) => libraryText(l))
         payload.passage_id = f.passage_id
-      } else if (f.passageMode === 'new' && hasContent(f.passage)) {
-        const r = await request('/api/admin/passages/', { method: 'POST', body: { title: plainText(f.passage).slice(0, 60) || 'Passage', status: 'published', texts: { [L]: f.passage } } })
-        payload.passage = { [L]: f.passage }
+      } else if (f.passageMode === 'new' && some(texts((x) => x.passage))) {
+        const passage = texts((x) => x.passage)
+        const r = await request('/api/admin/passages/', { method: 'POST', body: { title: plainText(Object.values(passage)[0]).slice(0, 60) || 'Passage', status: 'published', texts: passage } })
+        payload.passage = passage
         payload.passage_id = idOf(r?.results?._id)
       }
       if (editing) await request(`${QAPI}${id}`, { method: 'PUT', body: payload })
       else if (intoTest) await request(`/api/admin/tests/addquestion/${intoTest}`, { method: 'POST', body: payload })
       else await request(`${QAPI}add`, { method: 'POST', body: payload })
       if (another) {
-        setState((st) => ({ loadedFor: loadKey, v: st.v + 1, form: { ...formFrom(null), subject_id: f.subject_id, topic_id: f.topic_id, difficulty: f.difficulty, lang: f.lang, positive: f.positive, negative: f.negative } }))
+        setState((st) => ({ loadedFor: loadKey, v: st.v + 1, form: { ...formFrom(null), subject_id: f.subject_id, topic_id: f.topic_id, difficulty: f.difficulty, lang: langs[0], content: eachLang(f.content, () => blankContent(blankOptions(4))), positive: f.positive, negative: f.negative } }))
         setSaved('Question saved. Add the next one.')
+        setView('Write')
+        setExtras(null)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       } else navigate(intoTest ? `/admin/tests/${intoTest}` : '/admin/questions')
     } catch (err) {
@@ -465,7 +623,9 @@ export function QuestionEditorPage({ mode = 'new' }) {
   }
 
   return (
-    <>
+    // Darker text than the rest of the panel: this page is read and typed in for long stretches.
+    // `wide-page` lets it use the full width of the window (AdminLayout).
+    <div className="wide-page text-ink [&>div:first-child]:mb-3! [--color-ink-2:#3f465a] [--color-ink:#0b1020]">
       <PageHeader
         preview={false}
         title={editing ? 'Edit question' : 'Add question'}
@@ -473,99 +633,137 @@ export function QuestionEditorPage({ mode = 'new' }) {
         subtitle={intoTest ? 'The question is saved to your question bank and added to the test.' : undefined}
         actions={
           <>
-            {!editing && <Button variant="secondary" onClick={() => save(true)} disabled={busy}>Save & add another</Button>}
-            <Button icon={Save} onClick={() => save(false)} disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Save question'}</Button>
+            <LanguageBar content={f.content} lang={f.lang} isChoice={isChoice} onPick={(lang) => setF({ lang })} onAdd={addLang} onRemove={(code) => (isWritten(code) ? setRemoving(code) : removeLang(code))} />
+            <div className="flex w-fit rounded-xl border border-line"><Segmented options={['Write', 'Student preview']} value={view} onChange={setView} /></div>
           </>
         }
       />
-      {error && <Notice tone="error" className="mb-4" onClose={() => setError('')}>{error}</Notice>}
       {saved && <Notice tone="success" className="mb-4" onClose={() => setSaved('')}>{saved}</Notice>}
       {editing && loaded?.approved === false && <Notice tone="info" className="mb-4">This question is unapproved. Saving it complete will make it ready to approve.</Notice>}
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-        <div className="grid min-w-0 content-start gap-4">
-          <Card title="Passage (optional)">
-            <Segmented options={['None', 'From library', 'Write new']} value={{ none: 'None', existing: 'From library', new: 'Write new' }[f.passageMode]} onChange={(v) => setF({ passageMode: { None: 'none', 'From library': 'existing', 'Write new': 'new' }[v] })} />
-            {f.passageMode === 'existing' && (
-              <Select className="mt-3" value={f.passage_id} onChange={(e) => setF({ passage_id: e.target.value })} options={[{ value: '', label: 'Select a passage…' }, ...withIds(passages.stale?.data).map((p) => ({ value: p.id, label: p.title || 'Untitled' }))]} />
-            )}
-            {f.passageMode === 'new' && <RichText className="mt-3" resetKey={`${resetKey}|p`} value={f.passage} onChange={(v) => setF({ passage: v })} placeholder="Passage text — it is also saved to your passage library" minRows={4} />}
-          </Card>
-          <Card title="Instruction (optional)"><Input value={f.instruction} onChange={(e) => setF({ instruction: e.target.value })} placeholder="e.g. Answer based on the passage above" /></Card>
-          <Card title="Question"><RichText resetKey={`${resetKey}|q`} value={f.question} onChange={(v) => setF({ question: v })} placeholder="Type the question…" /></Card>
-
-          {isChoice && (
-            <Card title="Options & answer" actions={<span className="text-xs text-ink-2">{multi ? 'Tick every correct option' : 'Tick the correct option'}</span>}>
-              <div className="grid gap-2.5">
-                {f.options.map((o, i) => {
-                  const on = f.correct.includes(i)
-                  return (
-                    <div key={i} className={cx('flex items-start gap-3 rounded-xl border p-2 pl-3', on ? 'border-green-300 bg-green-50' : 'border-line')}>
-                      <button type="button" onClick={() => toggleCorrect(i)} aria-pressed={on} aria-label={`Mark option ${KEYS[i]} correct`} className={cx('mt-2 grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold', on ? 'bg-green-500 text-white' : 'bg-page text-ink-2 hover:bg-green-100')}>
-                        {on ? <Check className="size-4" /> : KEYS[i]}
-                      </button>
-                      {f.type === 'TrueFalse' ? (
-                        <div className="py-2.5 text-sm font-semibold">{o}</div>
-                      ) : (
-                        <RichText compact className="flex-1" minRows={1} resetKey={`${resetKey}|o${i}|${f.options.length}`} value={o} onChange={(v) => setF((p) => ({ options: p.options.map((x, j) => (j === i ? v : x)) }))} placeholder={`Option ${KEYS[i]}`} />
-                      )}
-                      {f.type !== 'TrueFalse' && f.options.length > 2 && (
-                        <IconButton icon={Trash2} label="Remove option" tone="danger" onClick={() => setF((p) => ({ options: p.options.filter((_, j) => j !== i), correct: p.correct.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)) }))} />
-                      )}
-                    </div>
-                  )
-                })}
-                {f.type !== 'TrueFalse' && f.options.length < KEYS.length && (
-                  <Button variant="soft" size="sm" icon={Plus} className="justify-self-start" onClick={() => setF((p) => ({ options: [...p.options, ''] }))}>Add option</Button>
-                )}
-              </div>
-            </Card>
-          )}
-          {f.type === 'NAT' && (
-            <Card title="Answer"><Field label="Correct numerical answer" required><Input type="number" step="any" value={f.natValue} onChange={(e) => setF({ natValue: e.target.value })} className="sm:w-56" /></Field></Card>
-          )}
-          {f.type === 'SUBJECTIVE' && (
-            <Card title="Model answer"><Textarea rows={4} value={f.subjectiveText} onChange={(e) => setF({ subjectiveText: e.target.value })} placeholder="What a good answer should contain (optional)" /></Card>
-          )}
-          <Card title="Solution (optional)"><RichText resetKey={`${resetKey}|s`} value={f.solution} onChange={(v) => setF({ solution: v })} placeholder="Explain how to reach the correct answer" /></Card>
-        </div>
-
-        <div className="grid content-start gap-4">
-          <Card title="Question settings">
-            <div className="grid gap-4">
-              <Field label="Type">
-                <div className="grid grid-cols-2 gap-2">
-                  {Q_TYPES.map((t) => <Button key={t.value} size="sm" variant={f.type === t.value ? 'soft' : 'secondary'} onClick={() => setType(t.value)}>{t.label}</Button>)}
+      <div className="grid gap-3 xl:grid-cols-[290px_minmax(0,1fr)]">
+        {/* settings: stay in view beside the question on wide screens */}
+        <aside className="min-w-0">
+          <Card title="Question settings" className={cx(TIGHT, 'xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto')}>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
+              <ChoiceGroup label="Type" className="grid-cols-2" options={Q_TYPES} value={f.type} onChange={setType} />
+              <div className="grid content-start gap-3">
+                <ChoiceGroup label="Difficulty" className="grid-cols-3" options={DIFFICULTIES.map((d) => ({ value: d, label: cap(d), dot: DIFF_DOT[d] }))} value={f.difficulty} onChange={(difficulty) => setF({ difficulty })} />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Marks"><Input type="number" step="any" value={f.positive} onChange={(e) => setF({ positive: e.target.value })} /></Field>
+                  <Field label="Negative"><Input type="number" step="any" value={f.negative} onChange={(e) => setF({ negative: e.target.value })} /></Field>
                 </div>
-              </Field>
-              <Field label="Difficulty">
-                <div className="grid grid-cols-3 gap-2">{DIFFICULTIES.map((d) => <Button key={d} size="sm" variant={f.difficulty === d ? 'soft' : 'secondary'} onClick={() => setF({ difficulty: d })}>{cap(d)}</Button>)}</div>
-              </Field>
+              </div>
               <Field label="Subject" required hint={subjects.length ? undefined : 'No subjects yet — add one under Library → Categories & subjects.'}>
                 <Select value={f.subject_id} onChange={(e) => setF({ subject_id: e.target.value })} options={[{ value: '', label: 'Choose a subject…' }, ...subjects.map((s) => ({ value: s.id, label: s.title }))]} />
               </Field>
               {topics.length > 0 && <Field label="Topic (optional)"><Select value={f.topic_id} onChange={(e) => setF({ topic_id: e.target.value })} options={[{ value: '', label: 'No topic' }, ...topics.map((t) => ({ value: t.id, label: t.title }))]} /></Field>}
-              <Field label="Language"><Select value={f.lang} onChange={(e) => setF({ lang: e.target.value })} options={LANGS} /></Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Marks"><Input type="number" step="any" value={f.positive} onChange={(e) => setF({ positive: e.target.value })} /></Field>
-                <Field label="Negative"><Input type="number" step="any" value={f.negative} onChange={(e) => setF({ negative: e.target.value })} /></Field>
-              </div>
             </div>
           </Card>
-          <Card title="Student preview">
-            {hasContent(f.question) ? (
-              <div className="grid gap-2 text-sm">
-                {f.instruction && <i className="text-ink-2">{f.instruction}</i>}
-                <Html html={f.question} />
-                {isChoice && <ol className="grid gap-1">{f.options.map((o, i) => <li key={i} className="rounded-lg border border-line px-2.5 py-1.5"><b className="mr-1">{KEYS[i]}.</b>{plainText(o)}</li>)}</ol>}
+        </aside>
+
+        <div className="min-w-0">
+          {main && view === 'Write' && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3.5 py-1.5 text-sm">
+              <span>Writing the <b>{langLabel(f.lang)}</b> version. Settings and answer are shared.</span>
+              <Button size="sm" variant="secondary" icon={Copy} onClick={copyFromMain}>Fill empty fields from {langLabel(langs[0])}</Button>
+            </div>
+          )}
+          {view === 'Student preview' ? <StudentPreview form={{ ...f, ...c }} passage={previewPassage} isChoice={isChoice} /> : (
+            <div className="grid gap-3">
+              <Card padded={false}>
+                <button type="button" aria-expanded={extrasOpen} onClick={() => setExtras(!extrasOpen)} className="flex w-full items-center gap-3 rounded-2xl px-4 py-2.5 text-left">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                    <span className="text-sm font-bold">Passage & instruction <span className="font-normal text-ink-2">(optional)</span></span>
+                    {!extrasOpen && <span className="truncate text-xs text-ink-2">{[f.passageMode !== 'none' && 'Passage added', hasInstruction && 'Instruction added'].filter(Boolean).join(' · ') || 'Shown to students above the question'}</span>}
+                  </span>
+                  <ChevronDown className={cx('size-4 shrink-0 text-ink-2 transition-transform', extrasOpen && 'rotate-180')} />
+                </button>
+                {extrasOpen && (
+                  <div className="grid gap-3 border-t border-line p-4">
+                    <div>
+                      <div className="mb-1.5 text-[13px] font-semibold">Passage</div>
+                      <Segmented options={['None', 'From library', 'Write new']} value={{ none: 'None', existing: 'From library', new: 'Write new' }[f.passageMode]} onChange={(v) => setExtra({ passageMode: { None: 'none', 'From library': 'existing', 'Write new': 'new' }[v] })} />
+                      {f.passageMode === 'existing' && (
+                        <Select aria-label="Passage from library" className="mt-3" value={f.passage_id} onChange={(e) => setExtra({ passage_id: e.target.value })} options={[{ value: '', label: 'Select a passage…' }, ...withIds(passages.stale?.data).map((p) => ({ value: p.id, label: p.title || 'Untitled' }))]} />
+                      )}
+                      {f.passageMode === 'new' && <QuestionEditor className="mt-3" resetKey={`${resetKey}|p`} value={c.passage} onChange={(v) => setC({ passage: v })} placeholder="Passage text — it is also saved to your passage library" minRows={4} />}
+                    </div>
+                    <Field label="Instruction"><Input value={c.instruction} onChange={(e) => { setExtras(true); setC({ instruction: e.target.value }) }} placeholder="e.g. Answer based on the passage above" /></Field>
+                  </div>
+                )}
+              </Card>
+              <Card className={TIGHT} title="Question">
+                {main && hasContent(main.question) && (
+                  <div className="mb-2 rounded-xl bg-page px-3 py-1.5 text-sm text-ink-2">
+                    <div className="mb-0.5 text-xs font-semibold">{langLabel(langs[0])}</div>
+                    <Html key={main.question} html={main.question} />
+                  </div>
+                )}
+                <QuestionEditor minRows={2} resetKey={`${resetKey}|q`} value={c.question} onChange={(v) => setC({ question: v })} placeholder={langs.length > 1 ? `Type the question in ${langLabel(f.lang)}…` : 'Type the question…'} />
+              </Card>
+
+              {isChoice && (
+                <Card className={TIGHT} title="Options & answer" actions={
+                  <>
+                    <span className="text-xs text-ink-2">{multi ? 'Tick every correct option' : 'Tick the correct option'}</span>
+                    {f.type !== 'TrueFalse' && c.options.length < KEYS.length && <Button variant="soft" size="sm" icon={Plus} onClick={() => setF(setOptions((opts) => [...opts, '']))}>Add option</Button>}
+                  </>
+                }>
+                  <div className="grid gap-2 lg:grid-cols-2">
+                    {c.options.map((o, i) => {
+                      const on = f.correct.includes(i)
+                      return (
+                        <div key={i} className={cx('flex min-w-0 items-start gap-2 rounded-xl border p-1.5 pl-2', on ? 'border-green-300 bg-green-50' : 'border-line')}>
+                          <button type="button" onClick={() => toggleCorrect(i)} aria-pressed={on} aria-label={`Mark option ${KEYS[i]} correct`} className={cx('mt-1.5 grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold', on ? 'bg-green-500 text-white' : 'bg-page text-ink-2 hover:bg-green-100')}>
+                            {on ? <Check className="size-4" /> : KEYS[i]}
+                          </button>
+                          {f.type === 'TrueFalse' ? (
+                            <div className="py-2 text-sm font-semibold">{o}</div>
+                          ) : (
+                            <QuestionEditor compact className="flex-1" minRows={1} resetKey={`${resetKey}|o${i}|${c.options.length}`} value={o} onChange={(v) => setC({ options: c.options.map((x, j) => (j === i ? v : x)) })} placeholder={`Option ${KEYS[i]}${main && plainText(main.options[i]) ? ` (${langLabel(langs[0])}: ${plainText(main.options[i])})` : ''}`} />
+                          )}
+                          {f.type !== 'TrueFalse' && c.options.length > 2 && (
+                            <IconButton icon={Trash2} label="Remove option" tone="danger" onClick={() => setF((p) => ({ ...setOptions((opts) => opts.filter((_, j) => j !== i)), correct: p.correct.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)) }))} />
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </Card>
+              )}
+              {f.type === 'NAT' && (
+                <Card className={TIGHT} title="Answer"><Field label="Correct numerical answer" required><Input type="number" step="any" value={f.natValue} onChange={(e) => setF({ natValue: e.target.value })} className="sm:w-56" /></Field></Card>
+              )}
+              {f.type === 'SUBJECTIVE' && (
+                <Card className={TIGHT} title="Model answer" actions={langs.length > 1 && <span className="text-xs text-ink-2">Shared by all languages</span>}><Textarea rows={4} value={f.subjectiveText} onChange={(e) => setF({ subjectiveText: e.target.value })} placeholder="What a good answer should contain (optional)" /></Card>
+              )}
+              <Card className={TIGHT} title="Solution (optional)"><QuestionEditor minRows={2} resetKey={`${resetKey}|s`} value={c.solution} onChange={(v) => setC({ solution: v })} placeholder="Explain how to reach the correct answer" /></Card>
+            </div>
+          )}
+
+          {/* save bar: always in reach, with any problem shown right beside the buttons */}
+          <div className="sticky bottom-0 z-10 -mx-1 mt-3 bg-page px-1 pb-2">
+            <div className="rounded-2xl border border-line bg-white p-2 shadow-lg shadow-ink/5">
+              {error && <Notice tone="error" className="mb-2" onClose={() => setError('')}>{error}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2 [&>*]:flex-1 sm:[&>*]:flex-none">
+                {!editing && <Button variant="secondary" onClick={() => save(true)} disabled={busy}>Save & add another</Button>}
+                <Button icon={Save} onClick={() => save(false)} disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Save question'}</Button>
               </div>
-            ) : (
-              <p className="text-sm text-ink-2">Your question will appear here.</p>
-            )}
-          </Card>
+            </div>
+          </div>
         </div>
       </div>
-    </>
+      {removing && (
+        <ConfirmModal
+          title={`Remove ${langLabel(removing)}?`}
+          message={`The ${langLabel(removing)} text of this question will be removed when you save.`}
+          confirmLabel="Remove"
+          onConfirm={async () => removeLang(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+    </div>
   )
 }
 
@@ -575,6 +773,131 @@ const IMPORT_KINDS = {
   'PDF import': { ext: '.pdf', label: 'Question PDF (.pdf)', path: 'import_pdf', field: 'pdffile' },
   'Excel import': { ext: '.xlsx', label: 'Question sheet (.xlsx)', path: 'import_xlsx', field: 'xlsxfile' },
   'JSON import': { ext: '.json', label: 'Question file (.json)', path: 'import_json', field: 'jsonfile' },
+}
+
+function ImportFilePicker({ kind, file, onFile, disabled }) {
+  return (
+    <label className={disabled ? 'block opacity-60' : 'block cursor-pointer'}>
+      <input type="file" accept={kind.ext} disabled={disabled} className="sr-only" onChange={(e) => { onFile(e.target.files?.[0] || null); e.target.value = '' }} />
+      <DropZone icon={FileUp} title={file ? file.name : kind.label} hint={file ? 'Click to choose another file' : 'Click to choose the file'} />
+    </label>
+  )
+}
+
+function ImportedQuestion({ q, index, status }) {
+  const c = contentOf(q)
+  const options = c.options.length ? c.options : Object.values(q.options || {})
+  return (
+    <div className="rounded-xl border border-line bg-white p-3 text-sm">
+      <div className="flex gap-2"><b className="text-ink-2">Q{q.number || index + 1}.</b><Html html={c.question || q.question} className="min-w-0 flex-1" />{status}</div>
+      {options.length > 0 && <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-2">{options.map((o, j) => <li key={j} className={cx('rounded-md px-2 py-1', correctIndexes(q).includes(j) ? 'bg-green-50 text-green-800' : 'bg-page/60')}><b className="mr-1">{KEYS[j]}.</b>{plainText(o)}</li>)}</ol>}
+    </div>
+  )
+}
+
+/**
+ * Import a file from a test's page: the questions are saved to the question bank and the complete
+ * ones are attached to one of the test's subjects. Ones without an answer are saved unapproved, and
+ * a test can't hold those, so they are listed with a link to finish them.
+ */
+export function ImportToTestPanel({ testId, subjects, startWith, onClose, onAttached, onAddSubject }) {
+  const [tab, setTab] = useState('DOCX import')
+  const kind = IMPORT_KINDS[tab]
+  const [file, setFile] = useState(null)
+  const [picked, setPicked] = useState(startWith || '')
+  const subject = subjects.find((s) => s.subject_id === picked) || subjects[0]
+  const [lang, setLang] = useState('en')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState(null) // {list, ready: ids, subject, attached: bool}
+
+  async function attach(r) {
+    if (r.ready.length) {
+      await request(`/api/admin/tests/attachquestion/${testId}`, { method: 'POST', body: { subject_id: r.subject.subject_id, question_ids: r.ready } })
+      onAttached()
+    }
+    setResult({ ...r, attached: true })
+  }
+  // The file is read once: if only attaching fails, "Try again" attaches what was already saved.
+  async function run(fn) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const start = () =>
+    run(async () => {
+      const body = new FormData()
+      body.append(kind.field, file)
+      body.append('lang', lang)
+      body.append('subject_id', subject.subject_id)
+      const res = await request(`${QAPI}${kind.path}`, { method: 'POST', body })
+      const list = res?.data ?? res?.questions ?? []
+      const r = { list, subject, attached: false, ready: list.filter((q) => q._id && q.approved === true).map((q) => idOf(q._id)) }
+      setResult(r)
+      setFile(null)
+      await attach(r)
+    })
+
+  const waiting = result ? result.list.length - result.ready.length : 0
+  const name = (s) => s.subject_name || 'Untitled subject'
+  return (
+    <SidePanel
+      title="Import questions"
+      onClose={busy ? () => {} : onClose}
+      top={error && <div className="px-4 pt-4 sm:px-5"><Notice tone="error">{error}</Notice></div>}
+      footer={
+        !subjects.length ? null : result ? (
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => { setResult(null); setError('') }}>Import another file</Button>
+            {result.attached || !error ? <Button onClick={onClose} disabled={busy}>{busy ? 'Adding…' : 'Done'}</Button> : <Button onClick={() => run(() => attach(result))} disabled={busy}>{busy ? 'Adding…' : 'Try again'}</Button>}
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button icon={Upload} onClick={start} disabled={busy || !file}>{busy ? 'Importing…' : 'Import questions'}</Button>
+          </>
+        )
+      }
+    >
+      {!subjects.length ? (
+        <EmptyState icon={FileStack} title="Add a subject first" text="Imported questions go under a subject (section), and this test has none yet." action={<Button icon={Plus} onClick={onAddSubject}>Add a subject</Button>} />
+      ) : result ? (
+        <div className="grid gap-3">
+          {result.attached && result.ready.length > 0 && <Notice tone="success">{plural(result.ready.length, 'question')} added to {name(result.subject)}.</Notice>}
+          {!result.attached && !busy && <Notice tone="info">The questions are saved in your question bank but aren&apos;t on this test yet.</Notice>}
+          {waiting > 0 && <Notice tone="info">{plural(waiting, 'question')} saved to your question bank only, because {waiting === 1 ? 'it is' : 'they are'} incomplete (usually no answer). Finish and approve {waiting === 1 ? 'it' : 'them'} in the <Link to="/admin/questions" className="font-semibold underline">question bank</Link>, then use Attach questions.</Notice>}
+          {result.list.map((q, i) => (
+            <ImportedQuestion
+              key={i}
+              q={q}
+              index={i}
+              status={q._id && q.approved === true ? null : <span className="flex shrink-0 items-start gap-2"><Badge tone="amber">Incomplete</Badge>{q._id && <Link to={`/admin/questions/${idOf(q._id)}/edit`} className="text-xs font-semibold text-brand underline">Edit</Link>}</span>}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          <Tabs tabs={Object.keys(IMPORT_KINDS)} value={tab} onChange={(t) => { if (busy) return; setTab(t); setFile(null); setError('') }} />
+          <ImportFilePicker kind={kind} file={file} onFile={setFile} disabled={busy} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Add to subject"><Select value={subject.subject_id} disabled={busy} onChange={(e) => setPicked(e.target.value)} options={subjects.map((s) => ({ value: s.subject_id, label: name(s) }))} /></Field>
+            <Field label="Language"><Select value={lang} disabled={busy} onChange={(e) => setLang(e.target.value)} options={LANGS} /></Field>
+          </div>
+          <p className="text-xs text-ink-2">
+            {kind.path === 'import_pdf'
+              ? 'Answers can\'t be read from a PDF, so its questions are saved to your question bank as incomplete. Add the answers there before using them in a test.'
+              : 'Questions are saved to your question bank and added to this subject. Any without an answer stay in the question bank until you finish them.'}
+          </p>
+        </div>
+      )}
+    </SidePanel>
+  )
 }
 
 export function ImportQuestionsPage() {
@@ -619,10 +942,7 @@ export function ImportQuestionsPage() {
       <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
         <Card title={`Upload ${kind.label.toLowerCase()}`}>
           <div className="grid gap-4">
-            <label className="block cursor-pointer">
-              <input type="file" accept={kind.ext} className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = '' }} />
-              <DropZone icon={FileUp} title={file ? file.name : kind.label} hint={file ? 'Click to choose another file' : 'Click to choose the file'} />
-            </label>
+            <ImportFilePicker kind={kind} file={file} onFile={setFile} />
             <Field label="Subject (optional)" hint="Imported questions are filed under this subject.">
               <Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} options={[{ value: '', label: '—' }, ...subjects.map((s) => ({ value: s.id, label: s.title }))]} />
             </Field>
@@ -643,16 +963,7 @@ export function ImportQuestionsPage() {
             <pre className="max-h-[60vh] overflow-auto rounded-xl bg-page p-3 text-xs">{JSON.stringify(list, null, 2)}</pre>
           ) : (
             <div className="grid gap-2.5">
-              {list.map((q, i) => {
-                const c = contentOf(q)
-                const options = c.options.length ? c.options : Object.values(q.options || {})
-                return (
-                  <div key={i} className="rounded-xl border border-line p-3 text-sm">
-                    <div className="flex gap-2"><b className="text-ink-2">Q{q.number || i + 1}.</b><Html html={c.question || q.question} /></div>
-                    {options.length > 0 && <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-2">{options.map((o, j) => <li key={j} className={cx('rounded-md px-2 py-1', correctIndexes(q).includes(j) ? 'bg-green-50 text-green-800' : 'bg-page/60')}><b className="mr-1">{KEYS[j]}.</b>{plainText(o)}</li>)}</ol>}
-                  </div>
-                )
-              })}
+              {list.map((q, i) => <ImportedQuestion key={i} q={q} index={i} />)}
             </div>
           )}
         </Card>
@@ -672,10 +983,11 @@ function PassageForm({ value, onChange, resetKey }) {
         <Field label="Title" required><Input value={value.title} onChange={(e) => onChange({ ...value, title: e.target.value })} /></Field>
         <Field label="Status"><Select value={value.status} onChange={(e) => onChange({ ...value, status: e.target.value })} options={[{ value: 'draft', label: 'Draft' }, { value: 'published', label: 'Published' }]} /></Field>
       </div>
-      <Field label="Passage text">
+      <div className="grid gap-1.5">
+        <span className="text-[13px] font-semibold text-ink">Passage text</span>
         <Segmented options={LANGS.map((l) => l.label)} value={LANGS.find((l) => l.value === lang)?.label} onChange={(v) => setLang(LANGS.find((l) => l.label === v).value)} />
-        <RichText key={lang} resetKey={`${resetKey}|${lang}`} value={value.texts?.[lang] || ''} onChange={(html) => onChange({ ...value, texts: { ...value.texts, [lang]: html } })} placeholder={`Passage text in ${LANGS.find((l) => l.value === lang)?.label}…`} minRows={8} />
-      </Field>
+        <QuestionEditor key={lang} resetKey={`${resetKey}|${lang}`} value={value.texts?.[lang] || ''} onChange={(html) => onChange({ ...value, texts: { ...value.texts, [lang]: html } })} placeholder={`Passage text in ${LANGS.find((l) => l.value === lang)?.label}…`} minRows={8} />
+      </div>
     </div>
   )
 }

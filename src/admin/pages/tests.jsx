@@ -1,12 +1,14 @@
 // Tests: list + detail. Backend: backend/app/controllers/admin/testsController.py (/api/admin/tests)
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Clock, Copy, GripVertical, FileStack, Shuffle, FileText, FileUp, FolderUp, Link2, Pencil, Plus, Printer, Share2, Trash2, Users } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, GripVertical, MoreHorizontal, FileStack, Shuffle, FileText, FileUp, FolderUp, Link2, Pencil, Plus, Printer, Share2, Trash2, Users } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { request, SITE_URL } from '../api/client'
 import { useApi } from '../api/useApi'
+import { ImportToTestPanel } from './questions'
 import { ConfirmModal, DetailState, FormModal, LoadError, PageNotice } from '../components/dialogs'
 import { Html } from '../components/RichText'
+import { useToast } from '../../components/Toast'
 import {
   Badge,
   Button,
@@ -14,9 +16,7 @@ import {
   EmptyState,
   Field,
   IconButton,
-  InfoList,
   Input,
-  Modal,
   Notice,
   PageHeader,
   Pagination,
@@ -24,8 +24,7 @@ import {
   SearchInput,
   Segmented,
   Select,
-  StatCard,
-  StatGrid,
+  SidePanel,
   StatusBadge,
   Table,
   Tabs,
@@ -188,46 +187,78 @@ function RandomTestModal({ onClose, onSaved }) {
   )
 }
 
-function ShareModal({ test, onClose }) {
+const EXPIRY = [{ value: '1', label: '1 day' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }]
+
+function CopyRow({ url, placeholder }) {
   const [copied, setCopied] = useState('')
-  const [days, setDays] = useState('7')
+  return (
+    <div className="flex gap-2">
+      <Input readOnly value={url} placeholder={placeholder} onFocus={(e) => e.target.select()} />
+      <Button variant="secondary" icon={Copy} disabled={!url} onClick={() => navigator.clipboard?.writeText(url).then(() => setCopied(url), () => {})}>{url && copied === url ? 'Copied' : 'Copy'}</Button>
+    </div>
+  )
+}
+
+function SharePanel({ test, onClose }) {
+  const [days, setDays] = useState('30')
+  const [invite, setInvite] = useState({ days: '', url: '' })
+  const [publicDays, setPublicDays] = useState('7')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [tokenUrl, setTokenUrl] = useState('')
-  const links = [['Students (after login)', `${SITE_URL}/student/tests/${test.id}`], ...(test.is_public ? [['Public mock test link', `${SITE_URL}/mock-test/${test.id}`]] : []), ...(tokenUrl ? [['Public link (JWT token, no login)', tokenUrl]] : [])]
+  // The student link is made as soon as the dialog opens, and again when its expiry changes.
+  // It opens in this same app (/student/join), so it uses this page's own address, not the API's.
+  const testId = test.id
+  useEffect(() => {
+    let live = true
+    request(`${API}${testId}/invite`, { method: 'POST', body: { days: Number(days) } }).then(
+      (res) => {
+        if (!live) return
+        setErr('')
+        setInvite({ days, url: `${window.location.origin}/student/join?invite=${res.results.token}` })
+      },
+      (e) => live && setErr(e.message || 'Could not create the link'),
+    )
+    return () => {
+      live = false
+    }
+  }, [testId, days])
+  const studentUrl = invite.days === days ? invite.url : ''
   const makeToken = async () => {
     setBusy(true); setErr('')
     try {
-      const res = await request(`${API}${test.id}/share-token`, { method: 'POST', body: { days: Number(days) } })
+      const res = await request(`${API}${test.id}/share-token`, { method: 'POST', body: { days: Number(publicDays) } })
       setTokenUrl(`${SITE_URL}/mock-test/${test.id}?t=${res.results.token}`)
     } catch (e) { setErr(e.message || 'Could not create the link') } finally { setBusy(false) }
   }
-  const copy = (url) => navigator.clipboard?.writeText(url).then(() => setCopied(url), () => {})
   return (
-    <Modal open onClose={onClose} title="Share test" size="sm">
+    <SidePanel onClose={onClose} title="Share test">
       <div className="grid gap-4">
         <div className="font-semibold">{test.test_name || 'Untitled test'}</div>
-        {links.map(([label, url]) => (
-          <Field key={url} label={label}>
-            <div className="flex gap-2">
-              <Input readOnly value={url} onFocus={(e) => e.target.select()} />
-              <Button variant="secondary" icon={Copy} onClick={() => copy(url)}>{copied === url ? 'Copied' : 'Copy'}</Button>
-            </div>
-          </Field>
-        ))}
-        <Field label="Public link with token" hint="Anyone with the link can take the test without logging in, until it expires. Works even if the test isn't public.">
-          <div className="flex gap-2">
-            <Select value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: '1', label: '1 day' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }]} />
-            <Button icon={Link2} onClick={makeToken} disabled={busy}>{tokenUrl ? 'Regenerate' : 'Create link'}</Button>
-          </div>
+        {test.status !== 'published' && <Notice tone="info">This test is a draft. Publish it so students can take it.</Notice>}
+        <Field label="Student link" hint="Students log in or register, then take the test. New students are added to your student list.">
+          <CopyRow url={studentUrl} placeholder={err ? '' : 'Creating link…'} />
         </Field>
-        {err && <Notice tone="danger">{err}</Notice>}
-        <Button variant="secondary" icon={Share2} onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Take the test "${test.test_name}" here: ${links[links.length - 1][1]}`)}`, '_blank', 'noopener')}>
+        <Field label="Link works for"><Select value={days} onChange={(e) => setDays(e.target.value)} options={EXPIRY} /></Field>
+        {err && <Notice tone="error">{err}</Notice>}
+        <Button icon={Share2} disabled={!studentUrl} onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Take the test "${test.test_name}" here: ${studentUrl}`)}`, '_blank', 'noopener')}>
           Share on WhatsApp
         </Button>
-        {test.status !== 'published' && <Notice tone="info">This test is a draft. Publish it so students can take it.</Notice>}
+        <details className="rounded-xl border border-line p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-ink-2">Link without login</summary>
+          <div className="mt-3 grid gap-3">
+            {test.is_public && <Field label="Public mock test link"><CopyRow url={`${SITE_URL}/mock-test/${test.id}`} /></Field>}
+            {tokenUrl && <Field label="Public link"><CopyRow url={tokenUrl} /></Field>}
+            <Field label="Create a link that expires" hint="Anyone with the link can take the test without logging in, until it expires. Works even if the test isn't public.">
+              <div className="flex gap-2">
+                <Select value={publicDays} onChange={(e) => setPublicDays(e.target.value)} options={EXPIRY} />
+                <Button variant="secondary" icon={Link2} onClick={makeToken} disabled={busy}>{tokenUrl ? 'Regenerate' : 'Create link'}</Button>
+              </div>
+            </Field>
+          </div>
+        </details>
       </div>
-    </Modal>
+    </SidePanel>
   )
 }
 
@@ -375,7 +406,7 @@ export function TestsPage() {
 
       {modal?.kind === 'create' && <TestFormModal preset={modal.preset} onClose={() => setModal(null)} onSaved={(id) => navigate(`/admin/tests/${id}`)} />}
       {modal?.kind === 'random' && <RandomTestModal onClose={() => setModal(null)} onSaved={(id) => navigate(`/admin/tests/${id}`)} />}
-      {modal?.kind === 'share' && <ShareModal test={modal.test} onClose={() => setModal(null)} />}
+      {modal?.kind === 'share' && <SharePanel test={modal.test} onClose={() => setModal(null)} />}
       {modal?.kind === 'delete' && (
         <ConfirmModal
           title="Delete test?"
@@ -450,8 +481,10 @@ function AddSubjectModal({ testId, taken, onClose, onSaved }) {
 }
 
 /** Pick questions from the bank (or the shared QBank) and attach them under one of the test's subjects. */
-function AttachQuestionsModal({ testId, subjects, attachedIds, onClose, onAttached }) {
-  const [subjectId, setSubjectId] = useState(subjects[0]?.subject_id || '')
+function AttachQuestionsPanel({ testId, subjects, startWith, unassignedIds, onClose, onAttached, onAddSubject }) {
+  const [pickedSubject, setSubjectId] = useState(startWith || '') // the section open on the page
+  // Worked out on every render: the subjects can still be loading when this opens (right after adding the first one).
+  const subjectId = subjects.some((s) => s.subject_id === pickedSubject) ? pickedSubject : subjects[0]?.subject_id || ''
   const [source, setSource] = useState('mine')
   const [scope, setScope] = useState('subject') // subject = only the target subject's questions, all = every subject
   const [text, setText] = useState('')
@@ -461,16 +494,23 @@ function AttachQuestionsModal({ testId, subjects, attachedIds, onClose, onAttach
   const topicsRaw = useApi('/api/admin/misc/topics/').stale
   const topics = (Array.isArray(topicsRaw) ? topicsRaw : []).map((t) => ({ id: idOf(t._id ?? t.id), title: t.topic || 'Untitled' }))
   const search = useDebounced(text.trim())
-  const filterSubject = scope === 'subject' ? subjectId : ''
+  // QBank questions are filed under QBank's own subjects, never this institute's, so they get their own filter.
+  const shared = source === 'shared'
+  const [bankSubject, setBankSubject] = useState('')
+  const bankSubjects = useApi(shared ? `${API}shared-subjects` : null).stale?.results?.subjects ?? []
+  const filterSubject = shared ? bankSubject : scope === 'subject' ? subjectId : ''
   const key = `${source}|${search}|${qType}|${difficulty}|${filterSubject}|${topicId}`
   const [page, setPage] = usePage(key)
   const [selected, setSelected] = useSelection(`${source}|${filterSubject}`)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const res = useApi(subjectId ? `${API}searchquestions` : null, { source, search, q_type: qType, difficulty, subject_id: filterSubject, topic_id: topicId, page, size: 10 })
+  const res = useApi(subjectId ? `${API}searchquestions` : null, { source, search, q_type: qType, difficulty, subject_id: filterSubject, topic_id: topicId, page, size: 20 })
   const shown = res.data ?? res.stale
-  const rows = withIds(shown?.results).map((r) => ({ ...r, attached: attachedIds.has(r.id) }))
+  // Already in a section: can't be attached again. On the test without a section: can be, which files it under the subject.
+  const sectionOf = new Map(subjects.flatMap((s) => (s.questions || []).map((q) => [q.qid, s.subject_name || 'Untitled subject'])))
+  const rows = withIds(shown?.results).map((r) => ({ ...r, section: sectionOf.get(r.id), loose: unassignedIds.has(r.id) }))
+  const allTaken = rows.length > 0 && rows.every((r) => r.section)
 
   async function attach() {
     setBusy(true)
@@ -485,11 +525,10 @@ function AttachQuestionsModal({ testId, subjects, attachedIds, onClose, onAttach
   }
 
   return (
-    <Modal
-      open
+    <SidePanel
       onClose={busy ? () => {} : onClose}
       title="Attach questions"
-      size="lg"
+      top={error && <div className="px-4 pt-4 sm:px-5"><Notice tone="error">{error}</Notice></div>}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
@@ -498,13 +537,19 @@ function AttachQuestionsModal({ testId, subjects, attachedIds, onClose, onAttach
       }
     >
       {!subjects.length ? (
-        <Notice tone="info">Add a subject to this test first. Questions are attached under a subject.</Notice>
+        <EmptyState icon={FileStack} title="Add a subject first" text="Questions are attached under a subject (section), and this test has none yet." action={<Button icon={Plus} onClick={onAddSubject}>Add a subject</Button>} />
       ) : (
         <>
           <div className="mb-3 grid gap-3 sm:grid-cols-3">
             <Field label="Attach to subject"><Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} options={subjects.map((s) => ({ value: s.subject_id, label: s.subject_name || 'Untitled subject' }))} /></Field>
             <Field label="Questions from"><Select value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: 'mine', label: 'My question bank' }, { value: 'shared', label: 'QBank (shared)' }]} /></Field>
-            <Field label="Show questions of"><Select value={scope} onChange={(e) => setScope(e.target.value)} options={[{ value: 'subject', label: 'Only this subject' }, { value: 'all', label: 'All subjects' }]} /></Field>
+            <Field label="Show questions of">
+              {shared ? (
+                <Select value={bankSubject} onChange={(e) => setBankSubject(e.target.value)} options={[{ value: '', label: 'All QBank subjects' }, ...bankSubjects.map((s) => ({ value: s._id, label: `${s.title} (${s.count})` }))]} />
+              ) : (
+                <Select value={scope} onChange={(e) => setScope(e.target.value)} options={[{ value: 'subject', label: 'Only this subject' }, { value: 'all', label: 'All subjects' }]} />
+              )}
+            </Field>
           </div>
           <Toolbar>
             <SearchInput placeholder="Search question text" value={text} onChange={(e) => setText(e.target.value)} />
@@ -512,36 +557,37 @@ function AttachQuestionsModal({ testId, subjects, attachedIds, onClose, onAttach
             <Select className="sm:w-36" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} options={[{ value: '', label: 'Any difficulty' }, ...DIFFICULTIES.map((d) => ({ value: d, label: cap(d) }))]} />
             {topics.length > 0 && <Select className="sm:w-36" value={topicId} onChange={(e) => setTopicId(e.target.value)} options={[{ value: '', label: 'All topics' }, ...topics.map((t) => ({ value: t.id, label: t.title }))]} />}
           </Toolbar>
-          {error && <Notice tone="error" className="mb-3">{error}</Notice>}
           <LoadError res={res} what="questions" className="mb-3" />
+          {allTaken && <Notice tone="info" className="mb-3">Every question on this page is already in a section of this test. Try the next page or other filters, or remove a question from its section first to move it.</Notice>}
           <Table
             selectable
+            canSelect={(r) => !r.section}
             selected={selected}
-            onSelect={(ids) => setSelected(ids.filter((id) => !attachedIds.has(id)))}
+            onSelect={setSelected}
             loading={res.loading}
             rows={rows}
-            empty={scope === 'subject' ? 'No approved questions are tagged with this subject. Choose "All subjects" above to browse every approved question.' : 'No approved questions found.'}
-            pagination={{ page, pageSize: 10, total: shown?.total ?? 0, onPage: setPage }}
+            empty={!shared && scope === 'subject' ? 'No approved questions are tagged with this subject. Choose "All subjects" above to browse every approved question.' : 'No approved questions found.'}
+            pagination={{ page, pageSize: 20, total: shown?.total ?? 0, onPage: setPage }}
             columns={[
               { key: 'question', label: 'Question', render: (r) => <div className="line-clamp-2 max-w-md">{plainText(r.question) || '—'}</div> },
               { key: 'marks', label: 'Marks', render: (r) => `+${r.marks?.positive ?? 1} / −${r.marks?.negative ?? 0}` },
-              { key: 'st', label: 'Status', render: (r) => (r.attached ? <Badge tone="green">On test</Badge> : r.unassigned ? <Badge tone="amber">No subject</Badge> : null) },
+              { key: 'st', label: 'Status', render: (r) => (r.section ? <Badge tone="green">In {r.section}</Badge> : r.loose ? <Badge tone="amber">On test, no section</Badge> : r.unassigned ? <Badge tone="amber">No subject</Badge> : null) },
             ]}
           />
         </>
       )}
-    </Modal>
+    </SidePanel>
   )
 }
 
 /** Assign the test directly to students (students list with has_test, POST/DELETE /students/{id}/tests). */
-function AssignStudentsModal({ testId, onClose }) {
+function AssignStudentsPanel({ testId, onClose }) {
   const [text, setText] = useState('')
   const search = useDebounced(text.trim())
   const [page, setPage] = usePage(search)
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
-  const res = useApi('/api/admin/students/', { page, limit: 10, search, assigned_test: testId })
+  const res = useApi('/api/admin/students/', { page, limit: 20, search, assigned_test: testId })
   const shown = res.data ?? res.stale
 
   async function toggle(s) {
@@ -559,16 +605,15 @@ function AssignStudentsModal({ testId, onClose }) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Assign to students" size="lg">
+    <SidePanel onClose={onClose} title="Assign to students" top={error && <div className="px-4 pt-4 sm:px-5"><Notice tone="error">{error}</Notice></div>}>
       <p className="mb-3 text-sm text-ink-2">Students assigned here can take this test even if it isn't in one of their packages.</p>
       <Toolbar><SearchInput placeholder="Search students…" value={text} onChange={(e) => setText(e.target.value)} className="sm:max-w-none" /></Toolbar>
-      {error && <Notice tone="error" className="mb-3">{error}</Notice>}
       <LoadError res={res} what="students" className="mb-3" />
       <Table
         loading={res.loading}
         rows={withIds(shown?.results)}
         empty="No students found."
-        pagination={{ page, pageSize: 10, total: shown?.total ?? 0, onPage: setPage }}
+        pagination={{ page, pageSize: 20, total: shown?.total ?? 0, onPage: setPage }}
         columns={[
           { key: 'name', label: 'Student', render: (r) => <Person name={[r.firstname, r.lastname].filter(Boolean).join(' ') || r.email} sub={r.email} /> },
           {
@@ -583,19 +628,21 @@ function AssignStudentsModal({ testId, onClose }) {
           },
         ]}
       />
-    </Modal>
+    </SidePanel>
   )
 }
 
-function QuestionRow({ q, index, onRemove, selected, onToggle, onMove, count }) {
+const ROW_ACTION = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-ink-2 transition'
+
+function QuestionRow({ q, index, onRemove, selected, onToggle, onMove, count, showOptions, hidden }) {
   const t = typeOf(q)
   return (
-    <li className={`flex items-start gap-3 rounded-xl border p-3 ${selected ? 'border-brand/40 bg-brand-soft/30' : 'border-line'}`}>
+    <li className={`items-start gap-3 px-4 py-3 ${hidden ? 'hidden print:flex' : 'flex'} ${selected ? 'bg-brand-soft/40' : ''}`}>
       <input type="checkbox" className="mt-1.5 size-4 shrink-0 accent-brand" checked={!!selected} onChange={onToggle} aria-label={`Select question ${index + 1}`} />
       <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-page text-xs font-bold">{index + 1}</span>
       <div className="min-w-0 flex-1">
         <Html html={q.question} className="text-sm" />
-        {q.options?.length > 0 && (
+        {showOptions && q.options?.length > 0 && (
           <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
             {q.options.map((o, i) => (
               <li key={i} className={q.correct?.includes(i) ? 'rounded-md bg-green-50 px-2 py-1 text-green-800' : 'rounded-md bg-page/60 px-2 py-1'}>
@@ -604,20 +651,79 @@ function QuestionRow({ q, index, onRemove, selected, onToggle, onMove, count }) 
             ))}
           </ol>
         )}
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Badge tone={TYPE_TONE[t.doc]}>{t.label}</Badge>
           <Badge>+{q.marks ?? 1} / −{q.negative ?? 0}</Badge>
           {q.shared && <Badge tone="purple">QBank</Badge>}
           {q.answer_value && <Badge tone="green">Answer: {q.answer_value}</Badge>}
+          <div className="ml-auto flex items-center gap-1 print:hidden">
+            {onMove && (
+              <div className="mr-1 flex items-center border-r border-line pr-1">
+                <IconButton icon={ArrowUp} label="Move up" disabled={index === 0} onClick={() => onMove(-1)} />
+                <IconButton icon={ArrowDown} label="Move down" disabled={index === count - 1} onClick={() => onMove(1)} />
+              </div>
+            )}
+            {!q.shared && <Link to={`/admin/questions/${q.qid}/edit`} aria-label="Edit question" className={`${ROW_ACTION} hover:bg-brand-soft hover:text-brand`}><Pencil className="size-3.5" /> Edit</Link>}
+            <button type="button" aria-label="Remove from test" title="Remove from test" onClick={onRemove} className={`${ROW_ACTION} hover:bg-red-50 hover:text-red-600`}><Trash2 className="size-3.5" /> Remove</button>
+          </div>
         </div>
       </div>
-      <div className="flex shrink-0">
-        {onMove && <IconButton icon={ArrowUp} label="Move up" disabled={index === 0} onClick={() => onMove(-1)} />}
-        {onMove && <IconButton icon={ArrowDown} label="Move down" disabled={index === count - 1} onClick={() => onMove(1)} />}
-        {!q.shared && <Link to={`/admin/questions/${q.qid}/edit`} aria-label="Edit question" title="Edit question" className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-brand-soft hover:text-brand"><Pencil className="size-4" /></Link>}
-        <IconButton icon={Trash2} label="Remove from test" tone="danger" onClick={onRemove} />
-      </div>
     </li>
+  )
+}
+
+/** Published on/off, sized like the buttons beside it. */
+function PublishSwitch({ on, disabled, onChange }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled} title={on ? 'Students can see this test' : 'Students can’t see this test'} onClick={() => onChange(!on)} className="inline-flex h-10 items-center gap-2.5 rounded-xl border border-line bg-white px-4 text-sm font-semibold transition hover:bg-page disabled:cursor-wait">
+      Published
+      <span className={`relative h-5 w-9 rounded-full transition ${on ? 'bg-green-600' : 'bg-ink/20'}`}>
+        <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+      </span>
+    </button>
+  )
+}
+
+/** Seldom-used actions of the test, behind a ⋯ button. */
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return undefined
+    const onKey = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <div className="relative">
+      <Button variant="secondary" icon={MoreHorizontal} aria-label="More actions" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-40 mt-2 grid w-52 gap-0.5 rounded-xl border border-line bg-white p-1.5 shadow-xl max-sm:right-auto max-sm:left-0">
+            {items.map(({ icon: Icon, label, onClick, danger }) => (
+              <button key={label} type="button" onClick={() => { setOpen(false); onClick() }} className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium ${danger ? 'text-red-600 hover:bg-red-50' : 'hover:bg-page'}`}>
+                <Icon className="size-4 shrink-0" /> {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** One line of the section list on the left. */
+function SectionLink({ badge, name, count, planned, minutes, active, onClick }) {
+  const pct = planned ? Math.min(100, Math.round((count / planned) * 100)) : count ? 100 : 0
+  return (
+    <button type="button" onClick={onClick} aria-current={active ? 'true' : undefined} className={`flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition ${active ? 'bg-brand-soft' : 'hover:bg-page'}`}>
+      <span className={`grid size-7 shrink-0 place-items-center rounded-lg text-xs font-bold ${active ? 'bg-brand text-white' : 'bg-page text-ink-2'}`}>{badge}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-semibold break-words ${active ? 'text-brand' : ''}`}>{name}</span>
+        <span className="mt-0.5 block text-xs text-ink-2">{count}{planned ? ` / ${planned}` : ''} questions{minutes ? ` · ${minutes} min` : ''}</span>
+        <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line"><span className="block h-full rounded-full bg-brand" style={{ width: `${pct}%` }} /></span>
+      </span>
+    </button>
   )
 }
 
@@ -673,20 +779,24 @@ export function TestDetailPage() {
   const navigate = useNavigate()
   const res = useApi(`${API}getTestDetail/${id}`)
   const [modal, setModal] = useState(null) // settings | subject | attach | assign | share | delete | {removeSubject} | {removeQuestion}
-  const [notice, setNotice] = useState(null)
+  const toast = useToast()
+  const [switching, setSwitching] = useState(null) // {from: the test as loaded, to: true|false} while publishing
   const [picked, setPicked] = useState([]) // [{qid, subject_id}] ticked for bulk removal
   const [saving, setSaving] = useState(false)
-  const [collapsed, setCollapsed] = useState({})
+  // One section is shown at a time; it's in the URL so that Back from editing a question returns to it.
+  const [params, setParams] = useSearchParams()
+  const [find, setFind] = useState('')
+  const [showOptions, setShowOptions] = useState(true)
   const t = res.data?.results ?? res.stale?.results
 
   if (!t || (res.error && !res.data)) return <DetailState res={res} back={{ to: '/admin/tests', label: 'Tests' }} what="this test" icon={FileText} />
 
   const subjects = t.subjects || []
   const unassigned = t.unassigned_questions || []
-  const attachedIds = new Set([...subjects.flatMap((s) => (s.questions || []).map((q) => q.qid)), ...unassigned.map((q) => q.qid)])
+  const unassignedIds = new Set(unassigned.map((q) => q.qid))
   const done = (text) => {
     setModal(null)
-    setNotice({ tone: 'success', text })
+    toast(text)
     res.reload()
   }
   const isPicked = (qid) => picked.some((p) => p.qid === qid)
@@ -699,7 +809,7 @@ export function TestDetailPage() {
       await request(`${API}${id}/arrange`, { method: 'PUT', body })
       res.reload()
     } catch (err) {
-      setNotice({ tone: 'error', text: err.message })
+      toast(err.message, 'bad')
       res.reload()
     } finally {
       setSaving(false)
@@ -710,20 +820,40 @@ export function TestDetailPage() {
     ;[out[i], out[i + d]] = [out[i + d], out[i]]
     return out
   }
-  const moveSubject = (i, d) => arrange({ subject_order: swap(subjects.map((x) => x.subject_id), i, d) })
   const moveQuestion = (s, i, d) => arrange({ question_order: { [s.subject_id]: swap(s.questions.map((q) => q.qid), i, d) } })
 
-
-  async function togglePublish() {
+  // The switch moves at once and holds its new place until the reloaded test arrives.
+  const moving = switching?.from === t
+  const published = moving ? switching.to : t.status === 'published'
+  async function setPublished(to) {
+    setSwitching({ from: t, to })
     try {
-      await request(`${API}${id}`, { method: 'PUT', body: { status: t.status === 'published' ? 'draft' : 'published' } })
-      done(t.status === 'published' ? 'Test moved back to drafts.' : 'Test published.')
+      await request(`${API}${id}`, { method: 'PUT', body: { status: to ? 'published' : 'draft' } })
+      done(to ? 'Test published. Students can see it now.' : 'Test moved to drafts. Students can’t see it.')
     } catch (err) {
-      setNotice({ tone: 'error', text: err.message })
+      setSwitching(null)
+      toast(err.message, 'bad')
     }
   }
 
-  const published = t.status === 'published'
+  const groups = [
+    ...subjects.map((s, i) => ({ id: s.subject_id, badge: i + 1, name: s.subject_name || 'Untitled subject', questions: s.questions || [], planned: Number(s.planned_questions) || 0, minutes: Number(s.subject_time_minutes) || 0, subject: s })),
+    ...(unassigned.length ? [{ id: 'none', badge: '?', name: 'Questions without a subject', questions: unassigned, planned: 0, minutes: 0, subject: null }] : []),
+  ]
+  const active = groups.find((g) => g.id === params.get('section')) || groups[0]
+  const openSection = (sid) => {
+    setFind('')
+    setParams({ section: sid }, { replace: true })
+  }
+  const needle = find.trim().toLowerCase()
+  const matches = (q) => !needle || plainText(q.question).toLowerCase().includes(needle)
+  const visible = active ? active.questions.filter(matches) : []
+  const allPicked = visible.length > 0 && visible.every((q) => isPicked(q.qid))
+  const pickAll = () => {
+    const ids = new Set(visible.map((q) => q.qid))
+    const rest = picked.filter((x) => !ids.has(x.qid))
+    setPicked(allPicked ? rest : [...rest, ...visible.map((q) => ({ qid: q.qid, subject_id: active.subject?.subject_id ?? null }))])
+  }
   const sectionMinutes = subjects.reduce((n, s) => n + (Number(s.subject_time_minutes) || 0), 0)
 
   return (
@@ -736,135 +866,146 @@ export function TestDetailPage() {
           <>
             <Button variant="secondary" icon={Users} onClick={() => setModal('assign')}>Assign</Button>
             <Button variant="secondary" icon={Link2} onClick={() => setModal('share')}>Share</Button>
-            <Button variant="secondary" icon={Printer} onClick={() => window.print()}>Print</Button>
-            <Button variant={published ? 'secondary' : 'primary'} onClick={togglePublish}>{published ? 'Move to drafts' : 'Publish test'}</Button>
+            <PublishSwitch on={published} disabled={moving} onChange={setPublished} />
+            <MoreMenu
+              items={[
+                { icon: Printer, label: 'Print', onClick: () => setTimeout(() => window.print()) },
+                { icon: FileText, label: 'Add to a package', onClick: () => navigate('/admin/packages') },
+                { icon: Trash2, label: 'Delete test', danger: true, onClick: () => setModal('delete') },
+              ]}
+            />
           </>
         }
       >
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <StatusBadge status={testStatus(t)} />
+          <StatusBadge status={published ? 'Published' : 'Draft'} />
           {t.is_public && <Badge tone="purple">Public mock test</Badge>}
           {!published && <span className="text-sm text-ink-2">Draft: students can't see it until you publish.</span>}
         </div>
       </PageHeader>
-      <PageNotice notice={notice} onClose={() => setNotice(null)} />
 
-      <StatGrid>
-        <StatCard icon={FileText} tone="blue" label="Questions" value={t.total_qs ?? 0} />
-        <StatCard icon={FileStack} tone="purple" label="Sections" value={subjects.length} />
-        <StatCard icon={Shuffle} tone="green" label="Total marks" value={t.max_score ?? 0} sub={t.passing_percentage != null ? `Pass at ${t.passing_percentage}%` : undefined} />
-        <StatCard icon={Clock} tone="amber" label="Duration" value={t.time_limit ? `${t.time_limit} min` : sectionMinutes ? `${sectionMinutes} min` : 'No limit'} />
-      </StatGrid>
-
-      <div className="grid items-start gap-5 xl:grid-cols-[1fr_300px]">
-        <div className="grid min-w-0 content-start gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-extrabold tracking-tight">Sections &amp; questions</h2>
-            <div className="flex flex-wrap gap-2">
-              {subjects.length > 1 && <Button size="sm" variant="secondary" icon={ArrowUpDown} onClick={() => setModal('reorder')}>Reorder subjects</Button>}
-              <Button size="sm" variant="secondary" icon={FileUp} to="/admin/questions/import">Import</Button>
-              <Button size="sm" icon={Plus} onClick={() => setModal('attach')}>Attach questions</Button>
+      <Card className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          {[
+            ['Questions', `${t.total_qs ?? 0} in ${plural(subjects.length, 'section')}`],
+            ['Total marks', t.max_score ?? 0],
+            ['Duration', t.time_limit ? `${t.time_limit} min` : sectionMinutes ? `${sectionMinutes} min` : 'No limit'],
+            ['Pass mark', t.passing_percentage != null ? `${t.passing_percentage}%` : '—'],
+            ['Negative marking', t.is_negative_marking ? 'On' : 'Off'],
+            ['Time per question', t.question_attempt_time_seconds ? `${t.question_attempt_time_seconds}s` : '—'],
+            ['Opens', fmtDateTime(t.start_date)],
+            ['Closes', fmtDateTime(t.end_date)],
+          ].map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs text-ink-2">{label}</dt>
+              <dd className="mt-0.5 text-sm font-bold">{value}</dd>
             </div>
-          </div>
+          ))}
+        </dl>
+        <Button size="sm" variant="secondary" icon={Pencil} className="shrink-0 print:hidden" onClick={() => setModal('settings')}>Edit settings</Button>
+      </Card>
 
-          {picked.length > 0 && (
-            <div className="sticky top-18 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-white px-3 py-2 text-sm shadow-md">
-              <b className="text-brand">{picked.length} selected</b>
-              <Button size="sm" variant="danger" icon={Trash2} onClick={() => setModal({ removeMany: picked })}>Remove from test</Button>
-              <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
+      {!active ? (
+        <EmptyState icon={FileStack} title="No sections yet" text="Add a subject (section) to this test, then attach questions to it." action={<Button icon={Plus} onClick={() => setModal('subject')}>Add a subject</Button>} />
+      ) : (
+        <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)] print:block">
+          <nav aria-label="Sections" className="rounded-2xl border border-line bg-white p-2 shadow-sm shadow-ink/5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto print:hidden">
+            <div className="flex min-h-9 items-center justify-between px-2.5">
+              <h2 className="text-sm font-bold">Sections</h2>
+              {subjects.length > 1 && <IconButton icon={ArrowUpDown} label="Reorder subjects" onClick={() => setModal('reorder')} />}
             </div>
-          )}
-
-          {subjects.length === 0 && unassigned.length === 0 && (
-            <EmptyState icon={FileStack} title="No sections yet" text="Add a subject (section) to this test, then attach questions to it." action={<Button icon={Plus} onClick={() => setModal('subject')}>Add a subject</Button>} />
-          )}
-
-          {subjects.map((s, si) => {
-            const planned = Number(s.planned_questions) || 0
-            const count = s.total_qs ?? (s.questions || []).length
-            const pct = planned ? Math.min(100, Math.round((count / planned) * 100)) : count ? 100 : 0
-            const open = !collapsed[s.subject_id]
-            return (
-              <section key={s.subject_id} className="min-w-0 overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-ink/5">
-                <header className="flex flex-wrap items-center gap-3 border-b border-line bg-page/50 px-4 py-3">
-                  <button type="button" onClick={() => setCollapsed((c) => ({ ...c, [s.subject_id]: open }))} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand text-sm font-bold text-white">{si + 1}</span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 truncate font-bold">{s.subject_name || 'Untitled subject'}<ChevronDown className={`size-4 shrink-0 text-ink-2 transition-transform ${open ? '' : '-rotate-90'}`} /></span>
-                      <span className="mt-1 flex items-center gap-2 text-xs text-ink-2">
-                        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line"><span className="block h-full rounded-full bg-brand" style={{ width: `${pct}%` }} /></span>
-                        {count}{planned ? ` / ${planned}` : ''} questions{s.subject_time_minutes ? ` · ${s.subject_time_minutes} min` : ''}
-                      </span>
-                    </span>
-                  </button>
-                  <div className="flex items-center">
-                    {subjects.length > 1 && <IconButton icon={ArrowUp} label="Move section up" disabled={saving || si === 0} onClick={() => moveSubject(si, -1)} />}
-                    {subjects.length > 1 && <IconButton icon={ArrowDown} label="Move section down" disabled={saving || si === subjects.length - 1} onClick={() => moveSubject(si, 1)} />}
-                    <IconButton icon={Plus} label="Write a new question in this section" tone="brand" onClick={() => navigate(`/admin/questions/new?test=${id}&subject=${s.subject_id}`)} />
-                    <IconButton icon={Trash2} label="Remove subject" tone="danger" onClick={() => setModal({ removeSubject: s })} />
-                  </div>
-                </header>
-                {open && (
-                  <div className="p-4">
-                    {(s.questions || []).length === 0 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line p-4 text-sm text-ink-2">
-                        No questions in this section yet.
-                        <Button size="sm" variant="soft" icon={Plus} onClick={() => setModal('attach')}>Attach questions</Button>
-                      </div>
-                    ) : (
-                      <ol className="grid gap-2">
-                        {s.questions.map((q, i) => (
-                          <QuestionRow key={q.qid} q={q} index={i} count={s.questions.length} selected={isPicked(q.qid)} onToggle={() => togglePick(q.qid, s.subject_id)} onMove={saving ? undefined : (d) => moveQuestion(s, i, d)} onRemove={() => setModal({ removeQuestion: q, subjectId: s.subject_id })} />
-                        ))}
-                      </ol>
-                    )}
-                  </div>
-                )}
-              </section>
-            )
-          })}
-
-          {unassigned.length > 0 && (
-            <Card title="Questions without a subject">
-              <ol className="grid gap-2">{unassigned.map((q, i) => <QuestionRow key={q.qid} q={q} index={i} selected={isPicked(q.qid)} onToggle={() => togglePick(q.qid, null)} onRemove={() => setModal({ removeQuestion: q, subjectId: null })} />)}</ol>
-            </Card>
-          )}
-
-          {(subjects.length > 0 || unassigned.length > 0) && (
-            <button type="button" onClick={() => setModal('subject')} className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line py-4 text-sm font-semibold text-ink-2 transition hover:border-brand hover:bg-brand-soft/40 hover:text-brand">
+            <div className="grid gap-1">
+              {groups.map((g) => <SectionLink key={g.id} badge={g.badge} name={g.name} count={g.questions.length} planned={g.planned} minutes={g.minutes} active={g.id === active.id} onClick={() => openSection(g.id)} />)}
+            </div>
+            <button type="button" onClick={() => setModal('subject')} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line py-2.5 text-sm font-semibold text-ink-2 transition hover:border-brand hover:text-brand">
               <Plus className="size-4" /> Add a subject
             </button>
-          )}
-        </div>
+          </nav>
 
-        <aside className="grid content-start gap-4 xl:sticky xl:top-20">
-          <Card title="Settings" actions={<Button size="sm" variant="secondary" icon={Pencil} onClick={() => setModal('settings')}>Edit</Button>}>
-            <InfoList
-              items={[
-                ['Pass mark', t.passing_percentage != null ? `${t.passing_percentage}%` : '—'],
-                ['Negative marking', t.is_negative_marking ? 'On' : 'Off'],
-                ['Time per question', t.question_attempt_time_seconds ? `${t.question_attempt_time_seconds}s` : '—'],
-                ['Opens', fmtDateTime(t.start_date)],
-                ['Closes', fmtDateTime(t.end_date)],
-              ]}
-            />
-          </Card>
-          <Card title="More">
-            <div className="grid gap-1">
-              <Button variant="ghost" icon={Plus} className="justify-start" to={subjects.length ? `/admin/questions/new?test=${id}&subject=${subjects[0].subject_id}` : '/admin/questions/new'}>Write a new question</Button>
-              <Button variant="ghost" icon={FileText} className="justify-start" to="/admin/packages">Add to a package</Button>
-              <Button variant="ghost" icon={Trash2} className="justify-start text-red-600 hover:bg-red-50" onClick={() => setModal('delete')}>Delete test</Button>
-            </div>
-          </Card>
-        </aside>
-      </div>
+          <div className="min-w-0">
+            {/* Every section stays on the page: only the open one shows on screen, all of them print. */}
+            {groups.map((g) => {
+              const isOpen = g.id === active.id
+              return (
+                <section key={g.id} aria-label={g.name} className={`rounded-2xl border border-line bg-white shadow-sm shadow-ink/5 print:mb-4 ${isOpen ? '' : 'hidden print:block'}`}>
+                  <header className="z-10 rounded-t-2xl border-b border-line bg-white lg:sticky lg:top-16 print:static">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <h2 className="min-w-0 text-lg font-extrabold tracking-tight break-words">{g.name} <span className="text-sm font-medium text-ink-2">{plural(g.questions.length, 'question')}</span></h2>
+                      <div className="flex flex-wrap items-center gap-2 print:hidden">
+                        <Button size="sm" variant="secondary" icon={FileUp} onClick={() => setModal('import')}>Import</Button>
+                        {g.subject && <Button size="sm" variant="secondary" icon={Pencil} to={`/admin/questions/new?test=${id}&subject=${g.id}`}>Write question</Button>}
+                        <Button size="sm" icon={Plus} onClick={() => setModal('attach')}>Attach questions</Button>
+                        {g.subject && <IconButton icon={Trash2} label="Remove subject" tone="danger" onClick={() => setModal({ removeSubject: g.subject })} />}
+                      </div>
+                    </div>
+                    {isOpen && (g.questions.length > 0 || picked.length > 0) && (
+                      <div className={`flex min-h-13 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2 text-sm print:hidden ${picked.length ? 'bg-brand-soft' : 'bg-page/60'}`}>
+                        <label className="flex cursor-pointer items-center gap-2 font-medium">
+                          <input type="checkbox" className="size-4 accent-brand" checked={allPicked} disabled={!visible.length} onChange={pickAll} /> Select all
+                        </label>
+                        {picked.length > 0 ? (
+                          <>
+                            <b className="text-brand">{picked.length} selected</b>
+                            <Button size="sm" variant="danger" icon={Trash2} onClick={() => setModal({ removeMany: picked })}>Remove from test</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
+                          </>
+                        ) : (
+                          <label className="flex cursor-pointer items-center gap-2 font-medium">
+                            <input type="checkbox" className="size-4 accent-brand" checked={showOptions} onChange={(e) => setShowOptions(e.target.checked)} /> Show options
+                          </label>
+                        )}
+                        <div className="w-full sm:ml-auto sm:w-64"><SearchInput placeholder="Search in this section" value={find} onChange={(e) => setFind(e.target.value)} /></div>
+                      </div>
+                    )}
+                  </header>
+                  {g.questions.length === 0 ? (
+                    <p className="px-4 py-12 text-center text-sm text-ink-2">No questions in this section yet. Attach some from your question bank or write a new one.</p>
+                  ) : (
+                    <>
+                      {isOpen && !visible.length && <p className="px-4 py-12 text-center text-sm text-ink-2">No question here matches “{find.trim()}”.</p>}
+                      <ol className="divide-y divide-line">
+                        {g.questions.map((q, i) => (
+                          <QuestionRow
+                            key={q.qid}
+                            q={q}
+                            index={i}
+                            count={g.questions.length}
+                            showOptions={showOptions}
+                            hidden={isOpen && !matches(q)}
+                            selected={isPicked(q.qid)}
+                            onToggle={() => togglePick(q.qid, g.subject?.subject_id ?? null)}
+                            onMove={!g.subject || saving || needle ? undefined : (d) => moveQuestion(g.subject, i, d)}
+                            onRemove={() => setModal({ removeQuestion: q, subjectId: g.subject?.subject_id ?? null })}
+                          />
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {modal === 'settings' && <TestFormModal test={t} testId={id} onClose={() => setModal(null)} onSaved={() => done('Test settings saved.')} />}
       {modal === 'reorder' && <ReorderSubjectsModal testId={id} subjects={subjects} onClose={() => setModal(null)} onSaved={(c) => (c ? done('Subject order saved.') : setModal(null))} />}
-      {modal === 'subject' && <AddSubjectModal testId={id} taken={subjects.map((s) => s.subject_id)} onClose={() => setModal(null)} onSaved={() => done('Subject added.')} />}
-      {modal === 'attach' && <AttachQuestionsModal testId={id} subjects={subjects} attachedIds={attachedIds} onClose={() => setModal(null)} onAttached={(n) => done(`${plural(n, 'question')} attached.`)} />}
-      {modal === 'assign' && <AssignStudentsModal testId={id} onClose={() => setModal(null)} />}
-      {modal === 'share' && <ShareModal test={{ ...t, id }} onClose={() => setModal(null)} />}
+      {(modal === 'subject' || modal === 'subjectThenAttach' || modal === 'subjectThenImport') && (
+        <AddSubjectModal
+          testId={id}
+          taken={subjects.map((s) => s.subject_id)}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            done('Subject added.')
+            if (modal === 'subjectThenAttach') setModal('attach')
+            if (modal === 'subjectThenImport') setModal('import')
+          }}
+        />
+      )}
+      {modal === 'attach' && <AttachQuestionsPanel testId={id} subjects={subjects} startWith={active?.id} unassignedIds={unassignedIds} onClose={() => setModal(null)} onAddSubject={() => setModal('subjectThenAttach')} onAttached={(n) => done(`${plural(n, 'question')} attached.`)} />}
+      {modal === 'import' && <ImportToTestPanel testId={id} subjects={subjects} startWith={active?.id} onClose={() => setModal(null)} onAddSubject={() => setModal('subjectThenImport')} onAttached={res.reload} />}
+      {modal === 'assign' && <AssignStudentsPanel testId={id} onClose={() => setModal(null)} />}
+      {modal === 'share' && <SharePanel test={{ ...t, id }} onClose={() => setModal(null)} />}
       {modal === 'delete' && (
         <ConfirmModal
           title="Delete test?"

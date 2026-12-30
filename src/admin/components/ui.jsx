@@ -281,7 +281,8 @@ export function Segmented({ options, value, onChange }) {
  *   pagination           { page, pageSize, total, onPage } for server-side paging
  *   loading              show a loading row instead of `empty`, and dim the current rows
  */
-export function Table({ columns, rows, selectable, empty = 'Nothing here yet.', footer = true, selected, onSelect, pagination, loading }) {
+/** canSelect(row): false greys out that row's checkbox and leaves it out of "Select all". */
+export function Table({ columns, rows, selectable, canSelect = () => true, empty = 'Nothing here yet.', footer = true, selected, onSelect, pagination, loading }) {
   const isAction = (c) => c.label === '' || c.label === 'Action'
   const [primary, ...others] = columns.filter((c) => !isAction(c))
   const fields = others.filter((c) => c.mobile !== false && c.label !== '#')
@@ -289,14 +290,15 @@ export function Table({ columns, rows, selectable, empty = 'Nothing here yet.', 
   const cell = (c, r) => (c.render ? c.render(r) : r[c.key])
 
   const controlled = Array.isArray(selected) && typeof onSelect === 'function'
-  const ids = rows.map((r) => r.id)
+  const ids = rows.filter(canSelect).map((r) => r.id)
   const allOn = controlled && ids.length > 0 && ids.every((id) => selected.includes(id))
   const someOn = controlled && !allOn && ids.some((id) => selected.includes(id))
   const rowBox = (r, className) => (
     <input
       type="checkbox"
-      className={className}
+      className={cx(className, 'disabled:cursor-not-allowed disabled:opacity-40')}
       aria-label="Select row"
+      disabled={!canSelect(r)}
       {...(controlled && {
         checked: selected.includes(r.id),
         onChange: (e) => onSelect(e.target.checked ? [...selected, r.id] : selected.filter((id) => id !== r.id)),
@@ -340,8 +342,9 @@ export function Table({ columns, rows, selectable, empty = 'Nothing here yet.', 
                 <th className="w-10 px-4 py-3">
                   <input
                     type="checkbox"
-                    className="size-4 rounded accent-brand"
+                    className="size-4 rounded accent-brand disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label="Select all"
+                    disabled={rows.length > 0 && ids.length === 0}
                     {...(controlled && {
                       checked: allOn,
                       ref: (el) => el && (el.indeterminate = someOn),
@@ -486,16 +489,16 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
  */
 export function SidePanel({ title, subtitle, onClose, top, footer, children }) {
   const panel = useRef(null)
+  const [before] = useState(() => document.activeElement) // read before an autoFocus field inside takes the focus
   useEffect(() => {
-    const before = document.activeElement
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    panel.current?.focus()
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus()
     return () => {
       document.body.style.overflow = overflow
       before?.focus?.()
     }
-  }, [])
+  }, [before])
   useEffect(() => {
     // A dialog opened on top of the panel gets the Escape key's attention, not the panel.
     const onKey = (e) => e.key === 'Escape' && document.querySelectorAll('[role=dialog]').length === 1 && onClose()

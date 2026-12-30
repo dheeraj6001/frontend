@@ -62,6 +62,7 @@ function ProfileTab({ profile, onSaved }) {
           <Field label="First name"><Input value={f.firstname} onChange={set('firstname')} /></Field>
           <Field label="Last name"><Input value={f.lastname} onChange={set('lastname')} /></Field>
           <Field label="Email" hint="Contact support to change your login email."><Input value={profile.email || ''} disabled /></Field>
+          {profile.institute_code && <Field label="Institute code" hint="You and your staff may be asked for it at login."><Input value={profile.institute_code} readOnly onFocus={(e) => e.target.select()} /></Field>}
           <Field label="Mobile"><Input value={f.mobile} onChange={set('mobile')} /></Field>
           <Field label="City"><Input value={f.city} onChange={set('city')} /></Field>
           <Field label="Organization / site title"><Input value={f.site_title} onChange={set('site_title')} /></Field>

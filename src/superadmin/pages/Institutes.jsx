@@ -38,7 +38,7 @@ function Logo({ r, size = 'size-10' }) {
   )
 }
 
-const FIELDS = ['site_title', 'site_url', 'city', 'address', 'firstname', 'lastname', 'email', 'mobile']
+const FIELDS = ['site_title', 'site_url', 'institute_code', 'city', 'address', 'firstname', 'lastname', 'email', 'mobile']
 const MOD_STATES = [
   ['on', 'On'],
   ['locked', 'Locked'],
@@ -119,6 +119,7 @@ function InstituteForm({ initial, editing, meta, onSaved, onCancel }) {
             {meta.themes.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
+        {input('institute_code', 'Institute code', { maxLength: 20, pattern: '[A-Za-z0-9\\-]{3,20}', placeholder: 'Made for you if left blank', title: '3 to 20 letters, numbers or dashes. Admins type it to log in from an address that is not their own.', className: 'input uppercase placeholder:normal-case' })}
         {input('city', 'City')}
         {input('address', 'Address')}
       </div>
@@ -252,6 +253,7 @@ function Overview({ data, onEdit }) {
           ['Email', data.email ? <a className="link" href={`mailto:${data.email}`}>{data.email}</a> : '—'],
           ['Mobile', data.mobile ? <a className="link" href={`tel:${data.mobile}`}>{data.mobile}</a> : '—'],
           ['Site', <>{href ? <a className="link" href={href} target="_blank" rel="noopener noreferrer">{data.site_url}</a> : 'Not set'} · {data.theme || 'default'} theme</>],
+          ['Institute code', data.institute_code ? <b className="tracking-wide">{data.institute_code}</b> : 'Not set'],
           (data.city || data.address) && ['Address', [data.address, data.city].filter(Boolean).join(', ')],
           ['Joined', fmtDay(data.created_at)],
           ['Last active', o.last_active_at ? ago(o.last_active_at) : 'No activity recorded yet'],
@@ -425,6 +427,9 @@ export default function Institutes() {
                             <p className="max-w-64 truncate font-medium text-slate-900 dark:text-white">{nameOf(r)}</p>
                             <p className="max-w-64 truncate text-xs text-slate-500">
                               {href ? <a className="hover:underline" href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{r.site_url}</a> : 'No site yet'} · {r.email || ownerOf(r)}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              Code: <b className="font-semibold tracking-wide text-slate-700 dark:text-slate-300">{r.institute_code || 'Not set'}</b>
                             </p>
                           </div>
                         </div>

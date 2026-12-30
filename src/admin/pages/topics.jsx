@@ -4,9 +4,9 @@
 //   POST   / {name, level, parentId}    PUT /{id} {name}    DELETE /{id}
 import { Hash, Pencil, Plus, Trash2 } from 'lucide-react'
 import { ChevronRight, FolderTree } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
-import { request } from '../api/client'
+import { getToken, request } from '../api/client'
 import { useApi } from '../api/useApi'
 import { ConfirmModal, FormModal, LoadError, PageNotice } from '../components/dialogs'
 import { Button, Card, EmptyState, Field, IconButton, Input, PageHeader, SearchInput, Segmented, Select, Table, Textarea, Toolbar, cx } from '../components/ui'
@@ -52,14 +52,14 @@ function AddTopicsModal({ exams, subjects, chapters, preset, onClose, onSaved })
   }
 
   return (
-    <FormModal title="Add topics" submitLabel="Add" onSubmit={submit} onClose={onClose}>
+    <FormModal side title="Add topics" submitLabel="Add" onSubmit={submit} onClose={onClose}>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Exam" required><Select value={exam} onChange={(e) => { setExam(e.target.value); setSubject(''); setChapter('') }} options={opts(exams, 'Choose…')} /></Field>
         <Field label="Subject" required><Select value={subject} disabled={!exam} onChange={(e) => { setSubject(e.target.value); setChapter('') }} options={opts(subjectRows, 'Choose…')} /></Field>
         <Field label="Chapter" required><Select value={chapter} disabled={!subject} onChange={(e) => setChapter(e.target.value)} options={opts(chapterRows, 'Choose…')} /></Field>
       </div>
       <Field label="Topic names" hint="One per line to add several at once" required>
-        <Textarea rows={5} value={names} onChange={(e) => setNames(e.target.value)} placeholder={'SI units and dimensions\nErrors in measurement'} autoFocus />
+        <Textarea rows={12} value={names} onChange={(e) => setNames(e.target.value)} placeholder={'SI units and dimensions\nErrors in measurement'} autoFocus />
       </Field>
     </FormModal>
   )
@@ -71,7 +71,7 @@ function AddNodeModal({ level, parent, onClose, onSaved }) {
   return (
     <FormModal
       title={`Add ${level}`}
-      size="sm"
+      side
       onClose={onClose}
       onSubmit={async () => {
         if (!name.trim()) throw new Error('Enter a name.')
@@ -91,7 +91,7 @@ function RenameModal({ topic, onClose, onSaved }) {
   return (
     <FormModal
       title={`Rename ${what}`}
-      size="sm"
+      side
       onClose={onClose}
       onSubmit={async () => {
         if (!name.trim()) throw new Error('Enter a name.')
@@ -142,6 +142,9 @@ function VTabs({ title, level, items, value, onChange, onAdd, onEdit, onDelete, 
   )
 }
 
+// The last tree this login loaded: shown at once on coming back to the page, while a fresh one loads.
+let kept = { token: null, tree: null }
+
 export function TopicsPage() {
   const [exam, setExam] = useState('')
   const [subject, setSubject] = useState('')
@@ -156,7 +159,11 @@ export function TopicsPage() {
   // One request: the whole tree. Both views, the filters and the path column are derived from it
   // locally (it used to be 5 requests that downloaded every node twice).
   const treeRes = useApi(`${TREE}tree`)
-  const fullTree = useMemo(() => (Array.isArray(treeRes.stale) ? treeRes.stale : []), [treeRes.stale])
+  const tree = treeRes.stale ?? (kept.token === getToken() ? kept.tree : null)
+  useEffect(() => {
+    if (treeRes.stale) kept = { token: getToken(), tree: treeRes.stale }
+  }, [treeRes.stale])
+  const fullTree = useMemo(() => (Array.isArray(tree) ? tree : []), [tree])
   const byLevel = useMemo(() => {
     const out = { exam: [], subject: [], chapter: [], topic: [] }
     const walk = (nodes) => nodes.forEach((n) => { out[n.level]?.push(n); walk(n.children) })
@@ -228,7 +235,7 @@ export function TopicsPage() {
       {view === 'Tabs' ? (
         <Card padded={false}>
           <LoadError res={treeRes} what="the syllabus" className="m-3" />
-          {!treeRes.stale ? (
+          {!tree ? (
             <div className="py-16 text-center text-sm text-ink-2">Loading…</div>
           ) : tabTree.length === 0 && q ? (
             <div className="p-5"><EmptyState icon={FolderTree} title="No matches" text="Try another search." /></div>
@@ -290,7 +297,7 @@ export function TopicsPage() {
 
       <Table
         rows={rows}
-        loading={!treeRes.stale}
+        loading={!tree}
         empty={filtered ? 'No topics match these filters.' : 'No topics yet. Add some, or use Add topics.'}
         pagination={{ page: cur, pageSize, total: matched.length, onPage: setPage }}
         columns={[

@@ -3,68 +3,15 @@
 // Images pasted or inserted in the body go to the media library, never inline base64.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { upload } from '../api/client'
+import { loadCKEditor, mediaUploadAdapter, PREMIUM } from '../lib/ckeditor'
 import { cx } from './ui'
 
-const CKEDITOR_URL = 'https://cdn.ckeditor.com/ckeditor5/41.4.2/super-build/ckeditor.js'
-// Premium plugins in the super-build need a licence, so they are switched off.
-const PREMIUM = [
-  'AIAssistant', 'CKBox', 'CKFinder', 'EasyImage', 'MultiLevelList', 'RealTimeCollaborativeComments',
-  'RealTimeCollaborativeTrackChanges', 'RealTimeCollaborativeRevisionHistory', 'PresenceList', 'Comments',
-  'TrackChanges', 'TrackChangesData', 'RevisionHistory', 'Pagination', 'WProofreader', 'MathType',
-  'SlashCommand', 'Template', 'DocumentOutline', 'FormatPainter', 'TableOfContents',
-  'PasteFromOfficeEnhanced', 'CaseChange',
-]
 const TOOLBAR = [
   'undo', 'redo', '|', 'heading', '|', 'bold', 'italic', 'underline', 'strikethrough', 'link', '|',
   'fontColor', 'highlight', '|', 'alignment', '|', 'bulletedList', 'numberedList', 'todoList', 'outdent', 'indent', '|',
   'insertImage', 'mediaEmbed', 'insertTable', 'blockQuote', 'codeBlock', 'horizontalLine', '|',
   'removeFormat', 'sourceEditing',
 ]
-// What the media upload API accepts (apibackend app/utils/upload.py, MEDIA_API).
-const IMAGE_TYPES = ['image/png', 'image/jpeg']
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-
-let loading
-function loadCKEditor() {
-  if (window.CKEDITOR?.ClassicEditor) return Promise.resolve(window.CKEDITOR.ClassicEditor)
-  if (!loading) {
-    loading = new Promise((resolve, reject) => {
-      const s = document.createElement('script')
-      s.src = CKEDITOR_URL
-      s.onload = () => (window.CKEDITOR?.ClassicEditor ? resolve(window.CKEDITOR.ClassicEditor) : reject(new Error('Editor failed to load.')))
-      s.onerror = () => {
-        loading = null
-        s.remove()
-        reject(new Error('Editor failed to load. Check your internet connection.'))
-      }
-      document.head.appendChild(s)
-    })
-  }
-  return loading
-}
-
-async function uploadImage(file) {
-  if (!IMAGE_TYPES.includes(file.type)) throw new Error('Use a PNG or JPG image.')
-  if (file.size > MAX_IMAGE_BYTES) throw new Error('Images must be 5 MB or smaller.')
-  const res = await upload('/api/admin/media/upload', file)
-  const url = res?.file || res?.url
-  if (!url) throw new Error('Upload failed. Please try again.')
-  return url
-}
-
-function MediaUploadAdapter(editor) {
-  editor.plugins.get('FileRepository').createUploadAdapter = (loader) => ({
-    // CKEditor shows a rejected upload's reason (a string) as an "Upload failed" warning.
-    upload: () =>
-      loader.file
-        .then(uploadImage)
-        .then((url) => ({ default: url }))
-        .catch((err) => Promise.reject(err?.message || 'Upload failed. Please try again.')),
-    abort: () => {},
-  })
-}
-
 /**
  * value: HTML. onChange(html). Like RichText it is uncontrolled while typing; pass a new
  * `resetKey` to load a different value (eg. after the post has been fetched).
@@ -85,10 +32,10 @@ export default function PostEditor({ value = '', onChange, placeholder = 'Start 
     const el = document.createElement('div')
     host.current.appendChild(el)
     loadCKEditor()
-      .then((ClassicEditor) => {
+      .then(({ ClassicEditor }) => {
         if (cancelled) return null
         return ClassicEditor.create(el, {
-          extraPlugins: [MediaUploadAdapter],
+          extraPlugins: [mediaUploadAdapter()],
           removePlugins: PREMIUM,
           toolbar: { items: TOOLBAR, shouldNotGroupWhenFull: false },
           placeholder,

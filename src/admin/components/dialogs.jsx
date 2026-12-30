@@ -7,7 +7,7 @@ import { useDebounced, usePage } from '../lib/hooks'
 
 import { upload } from '../api/client'
 import { accessText } from '../lib/format'
-import { Badge, Button, Card, EmptyState, Modal, Notice, PageHeader, SearchInput, Table, Toolbar } from './ui'
+import { Badge, Button, Card, EmptyState, Modal, Notice, PageHeader, SearchInput, SidePanel, Table, Toolbar } from './ui'
 
 /** "Are you sure?" dialog that awaits `onConfirm` and shows its error, if any. */
 export function ConfirmModal({ title, message, confirmLabel = 'Delete', tone = 'danger', onConfirm, onClose }) {
@@ -45,10 +45,10 @@ export function ConfirmModal({ title, message, confirmLabel = 'Delete', tone = '
 }
 
 /**
- * A modal wrapping a <form>: `onSubmit` is awaited; a thrown error is shown in the dialog.
+ * A modal (or, with `side`, a panel from the right) wrapping a <form>: `onSubmit` is awaited; a thrown error is shown in the dialog.
  * Mount it only while open, so its state starts fresh each time.
  */
-export function FormModal({ title, size, submitLabel = 'Save', onSubmit, onClose, children, extraFooter }) {
+export function FormModal({ title, size, side = false, submitLabel = 'Save', onSubmit, onClose, children, extraFooter }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const formId = `form-${title.replace(/\W+/g, '-').toLowerCase()}`
@@ -63,26 +63,22 @@ export function FormModal({ title, size, submitLabel = 'Save', onSubmit, onClose
       setBusy(false)
     }
   }
-  return (
-    <Modal
-      open
-      size={size}
-      onClose={busy ? () => {} : onClose}
-      title={title}
-      footer={
-        <>
-          {extraFooter}
-          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button icon={Save} type="submit" form={formId} disabled={busy}>{busy ? 'Saving…' : submitLabel}</Button>
-        </>
-      }
-    >
-      <form id={formId} onSubmit={submit} noValidate className="grid gap-4">
-        {error && <Notice tone="error">{error}</Notice>}
-        {children}
-      </form>
-    </Modal>
+  const close = busy ? () => {} : onClose
+  const footer = (
+    <>
+      {extraFooter}
+      <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+      <Button icon={Save} type="submit" form={formId} disabled={busy}>{busy ? 'Saving…' : submitLabel}</Button>
+    </>
   )
+  const form = (
+    <form id={formId} onSubmit={submit} noValidate className="grid gap-4">
+      {error && <Notice tone="error">{error}</Notice>}
+      {children}
+    </form>
+  )
+  if (side) return <SidePanel title={title} onClose={close} footer={footer}>{form}</SidePanel>
+  return <Modal open size={size} onClose={close} title={title} footer={footer}>{form}</Modal>
 }
 
 /** Error bar for a failed `useApi` load, with a retry link (no retry for 403s). */
@@ -127,9 +123,10 @@ export const PageNotice = ({ notice, onClose }) =>
 /**
  * Picks a file and uploads it straight away to `endpoint` (answer: {file: url}).
  * value: the current URL; onChange(url) gets the uploaded file's URL ('' when cleared).
+ * preview={false} leaves out the thumbnail, for a form that shows the image itself.
  */
 // Images default to what the media upload API takes (apibackend app/utils/upload.py): PNG or JPG, up to 5 MB.
-export function FileField({ endpoint, value, onChange, accept = 'image/png,image/jpeg', image = true, fields, label = 'Choose file' }) {
+export function FileField({ endpoint, value, onChange, accept = 'image/png,image/jpeg', image = true, fields, label = 'Choose file', preview = true }) {
   const [busy, setBusy] = useState(false)
   const [library, setLibrary] = useState(false)
   const [error, setError] = useState('')
@@ -153,7 +150,7 @@ export function FileField({ endpoint, value, onChange, accept = 'image/png,image
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        {value && image && <img src={value} alt="" className="size-14 rounded-lg border border-line object-cover" />}
+        {value && image && preview && <img src={value} alt="" className="size-14 rounded-lg border border-line object-cover" />}
         {value && !image && (
           <a href={value} target="_blank" rel="noreferrer" className="max-w-56 truncate text-sm font-semibold text-brand underline">{value.split('/').pop()}</a>
         )}
@@ -178,12 +175,14 @@ export function FileField({ endpoint, value, onChange, accept = 'image/png,image
  * Search a list endpoint, tick rows and submit the ids (attach tests to a package, enroll students…).
  *   path: GET endpoint; query(page, search) → query object
  *   rows(data) → rows with `id`; total(data) → server total (omit to page in the browser)
+ *   filters: controls shown beside the search box, whose values the caller puts in `query`; filterKey: a
+ *   string of those values (a change goes back to page 1; ticked rows stay ticked)
  *   taken: Set of ids already attached (shown, not selectable); onSubmit(ids) is awaited.
  */
-export function PickModal({ title, path, query, rows: getRows, total: getTotal, columns, taken = new Set(), onSubmit, onClose, submitLabel = 'Add', searchPlaceholder = 'Search…', pageSize = 10 }) {
+export function PickModal({ title, path, query, rows: getRows, total: getTotal, columns, taken = new Set(), onSubmit, onClose, submitLabel = 'Add', searchPlaceholder = 'Search…', pageSize = 10, filters, filterKey = '' }) {
   const [text, setText] = useState('')
   const search = useDebounced(text.trim())
-  const [page, setPage] = usePage(search)
+  const [page, setPage] = usePage(`${search}|${filterKey}`)
   const [selected, setSelected] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -220,7 +219,7 @@ export function PickModal({ title, path, query, rows: getRows, total: getTotal, 
         </>
       }
     >
-      <Toolbar><SearchInput placeholder={searchPlaceholder} value={text} onChange={(e) => setText(e.target.value)} className="sm:max-w-none" /></Toolbar>
+      <Toolbar><SearchInput placeholder={searchPlaceholder} value={text} onChange={(e) => setText(e.target.value)} className={filters ? 'sm:min-w-56 sm:max-w-none' : 'sm:max-w-none'} />{filters}</Toolbar>
       {error && <Notice tone="error" className="mb-3">{error}</Notice>}
       <LoadError res={res} what="the list" className="mb-3" />
       <Table

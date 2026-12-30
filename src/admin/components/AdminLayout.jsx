@@ -197,7 +197,7 @@ export default function AdminLayout() {
       </aside>
 
       <div className={'flex min-w-0 flex-col pt-16 transition-[padding] duration-300 ease-in-out ' + (sideHidden ? 'lg:pl-0' : 'lg:pl-[260px]')}>
-        <main className="w-full max-w-7xl p-4 lg:p-7">
+        <main className="w-full max-w-7xl p-4 has-[.wide-page]:max-w-none lg:p-7 lg:has-[.wide-page]:px-5 lg:has-[.wide-page]:py-4">
           <Outlet />
         </main>
       </div>

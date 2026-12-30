@@ -40,13 +40,15 @@ export function AuthProvider({ children }) {
     [],
   )
 
-  const login = useCallback(async (role, credentials) => {
-    const res = await LOGIN[role](credentials)
+  // Use the { token, user } a sign-in or sign-up endpoint answered with.
+  const startSession = useCallback((role, res) => {
     const next = { role, token: res.token, user: res.user || {} }
     setSession(next)
     setState(next)
     return next
   }, [])
+
+  const login = useCallback(async (role, credentials) => startSession(role, await LOGIN[role](credentials)), [startSession])
 
   // Replace the token in place (eg. after a profile change re-issues it).
   const updateToken = useCallback((token, user) => {
@@ -107,13 +109,14 @@ export function AuthProvider({ children }) {
       user: session?.user || null,
       role: session?.role || null,
       login,
+      startSession,
       logout,
       updateToken,
       openAs,
       returnSession,
       switchBack,
     }),
-    [session, login, logout, updateToken, openAs, returnSession, switchBack],
+    [session, login, startSession, logout, updateToken, openAs, returnSession, switchBack],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

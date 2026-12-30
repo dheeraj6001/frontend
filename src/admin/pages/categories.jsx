@@ -344,7 +344,7 @@ function InstructionsModal({ row, onClose, onSubmit }) {
       }}
     >
       <Field label="Title" required><Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="e.g. JEE Main instructions" /></Field>
-      <Field label="Instructions"><RichText resetKey={row?.id || 'new'} value={code} onChange={setCode} minRows={8} placeholder="1. The test has 90 questions…" /></Field>
+      <Field label="Instructions"><RichText media={false} resetKey={row?.id || 'new'} value={code} onChange={setCode} minRows={8} placeholder="1. The test has 90 questions…" /></Field>
     </FormModal>
   )
 }

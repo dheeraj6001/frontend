@@ -127,6 +127,15 @@ html.admin-panel body {
 .post-editor .ck-content img { max-width: 100%; height: auto; }
 .post-editor .ck-content hr { margin: 1.5em 0; border-color: var(--color-line); }
 
+/* Question editor (components/QuestionEditor.jsx): the same for question, option and solution text. */
+.question-editor { --ck-border-radius: 0.6rem; --ck-color-base-border: var(--color-line); --ck-color-focus-border: var(--color-brand); --ck-color-toolbar-background: var(--color-page); }
+.question-editor .ck-editor__editable_inline { min-height: var(--min-height); padding: 0.1rem 0.75rem !important; font-size: 0.875rem; line-height: 1.5; }
+.question-editor .ck-editor__editable_inline:not(.ck-focused) { border-color: var(--color-line) !important; background: #fff; }
+.question-editor .ck-content p { margin: 0.35rem 0; }
+.question-editor .ck-content ul { list-style: disc; padding-left: 1.5rem; }
+.question-editor .ck-content ol { list-style: decimal; padding-left: 1.5rem; }
+.question-editor .ck-content img { max-width: 100%; height: auto; }
+
 /* ---------- A4 invoice (components/InvoicePrint.jsx) ----------
    Hidden on screen. When printing, the app (#root) is hidden and only the sheet prints. */
 .inv-print { display: none; }

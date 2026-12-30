@@ -5,8 +5,13 @@ import Icon from '../../components/Icon'
 import Modal from '../../components/Modal'
 import RichHtml from '../../components/RichHtml'
 
-// The timed exam console (CBT style). Port of
-// backend/app/templates/students/exam/exam.html, student flow only.
+// The timed exam console, laid out like the computer-based tests of government
+// exams: candidate bar on top, question on the left, coloured save buttons under
+// it, status legend and question palette on the right.
+//
+// As in those exams, only the save buttons save: an option that is just picked
+// (`draft`) is dropped when the candidate moves on without saving, and the
+// palette always shows what is really saved.
 //
 // Question status follows the usual CBT model:
 //   not-visited  -> never opened
@@ -16,7 +21,9 @@ const LETTERS = 'ABCDEFGHIJ'
 const LANG_LABELS = { en: 'English', hi: 'हिंदी' }
 const optionHtml = (o) => (typeof o === 'string' ? o : o?.text ?? '')
 const deadlineKey = (id) => `exam_deadline_${id}`
-const hasValue = (v) => v !== null && v !== undefined && v !== ''
+const hasValue = (v) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)
+const isMulti = (q) => q.type === 'maq' || q.type === 'vmaq'
+const TYPE_LABELS = { nat: 'Numerical', maq: 'Multiple correct', vmaq: 'Multiple correct', truefalse: 'True / False' }
 
 function statusOf(r) {
   if (!r) return 'not-visited'
@@ -24,23 +31,40 @@ function statusOf(r) {
   return hasValue(r.value) ? 'answered' : 'not-answered'
 }
 
+// The palette's shapes: grey square, red (cut below), green (cut above), violet circle, violet circle with a green dot.
 const SHAPES = {
-  'not-visited': 'bg-white text-slate-700 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600',
-  'not-answered': 'bg-red-500 text-white',
-  answered: 'bg-emerald-500 text-white',
-  marked: 'bg-violet-600 text-white rounded-full',
-  'answered-marked': 'bg-violet-600 text-white rounded-full ring-2 ring-emerald-400 ring-offset-1 dark:ring-offset-slate-900',
+  'not-visited': 'rounded border border-slate-400 bg-gradient-to-b from-white to-slate-200 text-slate-800',
+  'not-answered': 'bg-[#d63a12] text-white [clip-path:polygon(0_0,100%_0,100%_68%,78%_100%,22%_100%,0_68%)]',
+  answered: 'bg-[#3f9a1f] text-white [clip-path:polygon(22%_0,78%_0,100%_32%,100%_100%,0_100%,0_32%)]',
+  marked: 'rounded-full bg-[#5b3a8e] text-white',
+  'answered-marked': 'rounded-full bg-[#5b3a8e] text-white',
 }
 const LEGEND = [
-  ['not-visited', 'Not visited'],
-  ['not-answered', 'Not answered'],
+  ['not-visited', 'Not Visited'],
+  ['not-answered', 'Not Answered'],
   ['answered', 'Answered'],
-  ['marked', 'Marked for review'],
-  ['answered-marked', 'Answered & marked'],
+  ['marked', 'Marked for Review'],
+  ['answered-marked', 'Answered & Marked for Review (will be considered for evaluation)'],
 ]
 
 function Shape({ status, children, className = 'size-9' }) {
-  return <span className={`grid place-items-center rounded-md text-sm font-semibold ${className} ${SHAPES[status]}`}>{children}</span>
+  return (
+    <span className="relative inline-grid shrink-0">
+      <span className={`grid place-items-center text-sm font-semibold ${className} ${SHAPES[status]}`}>{children}</span>
+      {status === 'answered-marked' && <span aria-hidden="true" className="absolute right-0 bottom-0 size-3 rounded-full border border-white bg-[#3f9a1f]" />}
+    </span>
+  )
+}
+
+// The exam's square, coloured buttons.
+const TONES = {
+  green: 'border-[#3a8a1d] bg-[#3f9a1f] text-white hover:bg-[#35841a]',
+  orange: 'border-[#c96a08] bg-[#c76607] text-white hover:bg-[#ac5806]',
+  blue: 'border-[#22568c] bg-[#2a68a8] text-white hover:bg-[#22568c]',
+  white: 'border-slate-400 bg-white text-slate-800 hover:bg-slate-100',
+}
+function ExamButton({ tone = 'white', className = '', ...props }) {
+  return <button type="button" className={`rounded-sm border px-3 py-2 text-xs font-bold uppercase transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2a68a8] disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-[13px] ${TONES[tone]} ${className}`} {...props} />
 }
 
 // Sends one answer, retrying a busy/unreachable server; a 4xx can't be
@@ -56,6 +80,11 @@ async function sendSave(payload, tries) {
   }
 }
 
+const hhmmss = (sec) => {
+  const s = Math.max(0, Math.round(sec || 0))
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
 const mmss = (sec) => {
   const s = Math.max(0, Math.round(sec || 0))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -67,6 +96,15 @@ function countStatuses(questions, responses) {
   return c
 }
 
+// The arrow on the side panel's edge that slides it away and back.
+function PanelTab({ open, onClick, className = '' }) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={open} aria-label={open ? 'Hide question panel' : 'Show question panel'} title={open ? 'Hide question panel' : 'Show question panel'} className={`absolute top-1/2 right-full z-10 grid h-14 w-5 -translate-y-1/2 place-items-center rounded-l bg-slate-800 text-white hover:bg-[#2a68a8] ${className}`}>
+      <Icon name={open ? 'chevronRight' : 'chevronLeft'} className="size-4" />
+    </button>
+  )
+}
+
 // ---------------------------------------------------------------- Instructions
 function Instructions({ preview, onBegin, starting, error }) {
   const [step, setStep] = useState(1)
@@ -74,9 +112,9 @@ function Instructions({ preview, onBegin, starting, error }) {
   const minutes = preview.time_limit || '—'
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
-      <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+      <header className="bg-[#2a68a8] px-4 py-3 text-white">
         <div className="mx-auto flex max-w-4xl items-center gap-3">
-          <Link to="/student/tests" className="btn-ghost" aria-label="Back to tests"><Icon name="arrowLeft" className="size-4" /></Link>
+          <Link to="/student/tests" className="btn-ghost text-white hover:bg-white/15 hover:text-white" aria-label="Back to tests"><Icon name="arrowLeft" className="size-4" /></Link>
           <h1 className="min-w-0 flex-1 truncate font-semibold">{preview.test_name || 'Test'}</h1>
         </div>
       </header>
@@ -102,8 +140,10 @@ function Instructions({ preview, onBegin, starting, error }) {
                   ))}
                 </ul>
               </li>
-              <li>To go to a question, click its number in the palette. Your answer is saved only when you click <b>Save &amp; Next</b> or <b>Mark for Review &amp; Next</b>.</li>
-              <li>To change an answer, select another option. To remove it, click <b>Clear Response</b>.</li>
+              <li>To go to a question, click its number in the palette. This does NOT save your answer to the current question.</li>
+              <li>To save your answer, click <b>Save &amp; Next</b>. To save it and also mark the question for review, click <b>Save &amp; Mark for Review</b>.</li>
+              <li><b>Mark for Review &amp; Next</b> marks the question without saving a newly selected option.</li>
+              <li>To change an answer, select another option. To remove it, click <b>Clear Response</b>. Click <b>Save &amp; Next</b> again after every change.</li>
             </ol>
           ) : (
             <div className="space-y-4 text-sm">
@@ -125,11 +165,11 @@ function Instructions({ preview, onBegin, starting, error }) {
             </div>
           )}
           <div className="mt-6 flex justify-between gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-            {step === 2 ? <button className="btn-outline" onClick={() => setStep(1)}><Icon name="chevronLeft" className="size-4" /> Previous</button> : <span />}
+            {step === 2 ? <ExamButton onClick={() => setStep(1)}>&lt;&lt; Previous</ExamButton> : <span />}
             {step === 1 ? (
-              <button className="btn" onClick={() => setStep(2)}>Next <Icon name="chevronRight" className="size-4" /></button>
+              <ExamButton tone="blue" onClick={() => setStep(2)}>Next &gt;&gt;</ExamButton>
             ) : (
-              <button className="btn" disabled={!ack || starting} onClick={onBegin}>{starting ? 'Starting…' : 'I am ready to begin'}</button>
+              <ExamButton tone="green" disabled={!ack || starting} onClick={onBegin}>{starting ? 'Starting…' : 'I am ready to begin'}</ExamButton>
             )}
           </div>
         </div>
@@ -154,12 +194,13 @@ export default function Exam() {
   const [responses, setResponses] = useState({})
   const [index, setIndex] = useState(0)
   const [lang, setLang] = useState(null)
-  const [natDraft, setNatDraft] = useState('')
+  const [draft, setDraft] = useState(null) // the open question's answer on screen: option index, [indexes] or typed number
   const [now, setNow] = useState(() => Date.now())
   const [deadline, setDeadline] = useState(null)
   const [spent, setSpent] = useState({}) // question_id -> seconds already counted
   const [enteredAt, setEnteredAt] = useState(null) // when the open question was opened
-  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false) // small screens: slides over the question
+  const [panelOpen, setPanelOpen] = useState(true) // large screens: sits beside the question
   const [paperOpen, setPaperOpen] = useState(false)
   const [instrOpen, setInstrOpen] = useState(false)
   const [submitOpen, setSubmitOpen] = useState(false)
@@ -254,8 +295,7 @@ export default function Exam() {
         queueSave({ attempt_id: attempt._id, question_id: next.question_id, ...entry })
         setResponses((prev) => (prev[next.question_id] ? prev : { ...prev, [next.question_id]: entry }))
       }
-      const v = responses[next.question_id]?.value
-      setNatDraft(next.type === 'nat' && hasValue(v) ? String(v) : '')
+      setDraft(responses[next.question_id]?.value ?? null)
       setEnteredAt(Date.now())
       setIndex(i)
       setPaletteOpen(false)
@@ -316,33 +356,45 @@ export default function Exam() {
   const remaining = deadline ? Math.max(0, Math.floor((deadline - now) / 1000)) : 0
 
   // ---- answering
+  const savedValue = () => responses[q.question_id]?.value ?? null
   const givenValue = () => {
-    if (q.type === 'nat') return natDraft === '' ? null : parseFloat(natDraft)
-    return responses[q.question_id]?.value ?? null
+    if (!hasValue(draft)) return null
+    if (q.type !== 'nat') return draft
+    const n = parseFloat(draft)
+    return Number.isNaN(n) ? null : n
   }
-  function persist(status) {
-    const value = givenValue()
+  function persist(value, status) {
     const t = timeOn(q.question_id, Date.now())
     setResponses((prev) => ({ ...prev, [q.question_id]: { value, status, time_spent: t } }))
     queueSave({ attempt_id: attempt._id, question_id: q.question_id, value, status, time_spent: t })
   }
   const afterSave = () => index < questions.length - 1 && goTo(index + 1)
   function saveAndNext() {
-    persist(hasValue(givenValue()) ? 'answered' : 'skipped')
+    const value = givenValue()
+    persist(value, hasValue(value) ? 'answered' : 'skipped')
     afterSave()
   }
+  function saveAndMark() {
+    persist(givenValue(), 'marked_review')
+    afterSave()
+  }
+  // Marks only: an answer saved earlier stays, a newly picked option isn't saved.
   function markAndNext() {
-    persist('marked_review')
+    const value = savedValue()
+    persist(value, 'marked_review')
+    setDraft(value)
     afterSave()
   }
   function clearResponse() {
-    setNatDraft('')
-    const t = timeOn(q.question_id, Date.now())
-    setResponses((prev) => ({ ...prev, [q.question_id]: { value: null, status: 'skipped', time_spent: t } }))
-    queueSave({ attempt_id: attempt._id, question_id: q.question_id, value: null, status: 'skipped', time_spent: t })
+    setDraft(null)
+    persist(null, 'skipped')
   }
   function selectOption(i) {
-    setResponses((prev) => ({ ...prev, [q.question_id]: { ...prev[q.question_id], value: i, status: 'answered' } }))
+    if (!isMulti(q)) return setDraft(i)
+    setDraft((d) => {
+      const picked = Array.isArray(d) ? d : hasValue(d) ? [d] : []
+      return picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i].sort((a, b) => a - b)
+    })
   }
 
   // ---- submit
@@ -418,41 +470,44 @@ export default function Exam() {
   // The chosen language sticks across questions while the question has it.
   const shownLang = langs.includes(lang) ? lang : langs.includes('en') ? 'en' : exam.lang && langs.includes(exam.lang) ? exam.lang : langs[0]
   const block = q.questionData?.[shownLang] || Object.values(q.questionData || {})[0] || {}
-  const saved = responses[q.question_id] || {}
+  const multi = isMulti(q)
+  const unsavedPick = JSON.stringify(givenValue()) !== JSON.stringify(savedValue())
   const low = remaining < 300
 
+  const openSubmit = () => {
+    setPaletteOpen(false)
+    setSubmitOpen(true)
+  }
+
   const palette = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-        <span className="grid size-11 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800"><Icon name="user" /></span>
-        <div className="min-w-0">
-          <p className="text-xs text-slate-500">Candidate</p>
-          <p className="truncate font-semibold">{candidate}</p>
-        </div>
-      </div>
-      <ul className="grid grid-cols-2 gap-2 border-b border-slate-200 p-4 text-xs dark:border-slate-800">
+    <div className="flex h-full flex-col bg-white">
+      <ul className="m-3 grid grid-cols-2 gap-x-2 gap-y-2.5 border border-dashed border-slate-500 p-3 text-xs">
         {LEGEND.map(([s, label]) => (
           <li key={s} className={`flex items-center gap-2 ${s === 'answered-marked' ? 'col-span-2' : ''}`}>
-            <Shape status={s} className="size-7 text-xs">{counts[s]}</Shape>
+            <Shape status={s} className="size-8 text-xs">{counts[s]}</Shape>
             {label}
           </li>
         ))}
       </ul>
-      <p className="px-4 pt-3 text-sm font-semibold">{q.subjectName}</p>
-      <div className="grid flex-1 grid-cols-5 content-start gap-2 overflow-y-auto p-4">
-        {sectionQs.map((x, i) => {
-          const gi = questions.indexOf(x)
-          return (
-            <button key={x.question_id} onClick={() => goTo(gi)} aria-current={gi === index ? 'true' : undefined} title={`Time spent: ${mmss(timeOn(x.question_id, now))}`} className={`rounded-md ${gi === index ? 'outline-2 outline-offset-2 outline-indigo-500' : ''}`}>
-              <Shape status={statusOf(responses[x.question_id])} className="size-10">{i + 1}</Shape>
-            </button>
-          )
-        })}
+      <p className="bg-[#2a68a8] px-4 py-2 text-sm font-bold text-white">{q.subjectName}</p>
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[#e5f1fb] p-3">
+        <p className="mb-2 text-sm font-bold">Choose a Question</p>
+        <div className="grid grid-cols-5 justify-items-center gap-x-1 gap-y-2.5">
+          {sectionQs.map((x, i) => {
+            const gi = questions.indexOf(x)
+            const st = statusOf(responses[x.question_id])
+            return (
+              <button key={x.question_id} type="button" onClick={() => goTo(gi)} aria-current={gi === index ? 'true' : undefined} aria-label={`Question ${i + 1}, ${st.replace('-', ' ')}`} title={`Time spent: ${mmss(timeOn(x.question_id, now))}`} className={`rounded p-0.5 ${gi === index ? 'outline-2 outline-[#2a68a8]' : ''}`}>
+                <Shape status={st} className="size-10">{String(i + 1).padStart(2, '0')}</Shape>
+              </button>
+            )
+          })}
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
-        <button className="btn-outline btn-sm" onClick={() => setPaperOpen(true)}>Question paper</button>
-        <button className="btn-outline btn-sm" onClick={() => setInstrOpen(true)}>Instructions</button>
-        <button className="btn col-span-2" onClick={() => { setPaletteOpen(false); setSubmitOpen(true) }}>Submit test</button>
+      <div className="grid grid-cols-2 gap-2 border-t border-slate-300 p-3">
+        <ExamButton onClick={() => setPaperOpen(true)}>Question Paper</ExamButton>
+        <ExamButton onClick={() => setInstrOpen(true)}>Instructions</ExamButton>
+        <ExamButton tone="green" className="col-span-2 lg:hidden" onClick={openSubmit}>Submit</ExamButton>
       </div>
     </div>
   )
@@ -460,30 +515,44 @@ export default function Exam() {
   const unanswered = counts['not-answered'] + counts['not-visited'] + counts.marked
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white dark:bg-slate-950">
-      <header className="flex items-center gap-3 bg-slate-900 px-4 py-2.5 text-white">
-        <Icon name="cap" className="size-5 shrink-0 text-indigo-300" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold sm:text-base">{exam.test_name || 'Test'}</h1>
-        <div className={`flex items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-sm font-semibold tabular-nums ${low ? 'animate-pulse bg-red-600' : 'bg-white/10'}`} role="timer" aria-label="Time left">
-          <Icon name="clock" className="size-4" /> {mmss(remaining)}
-        </div>
-        <button className="btn-ghost text-white hover:bg-white/10 hover:text-white lg:hidden" onClick={() => setPaletteOpen(true)} aria-label="Open question palette">
-          <Icon name="list" className="size-4" />
+    <div className="fixed inset-0 flex flex-col bg-white font-[Arial,Helvetica,sans-serif] text-slate-900">
+      {/* Candidate bar */}
+      <header className="flex items-center gap-3 border-b-2 border-[#f08a1d] px-3 py-2 sm:gap-4 sm:px-4">
+        <span className="hidden h-20 w-16 shrink-0 place-items-center border border-slate-400 bg-slate-100 text-slate-400 sm:grid"><Icon name="user" className="size-10" /></span>
+        <dl className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs sm:text-sm [&_dd]:truncate [&_dd]:font-bold [&_dd]:text-[#c25e00] [&_dt]:whitespace-nowrap">
+          <dt className="hidden sm:block">Candidate Name</dt><dd className="hidden sm:block">: {candidate}</dd>
+          <dt>Exam Name</dt><dd title={exam.test_name}>: {exam.test_name || 'Test'}</dd>
+          <dt>Subject Name</dt><dd>: {q.subjectName}</dd>
+          <dt className="self-center">Remaining Time</dt>
+          <dd>: <span role="timer" aria-label="Time left" className={`inline-block rounded-full px-3 py-0.5 text-white tabular-nums ${low ? 'animate-pulse bg-red-600' : 'bg-[#2a68a8]'}`}>{hhmmss(remaining)}</span></dd>
+        </dl>
+        {langs.length > 1 && (
+          <label className="flex shrink-0 flex-col gap-1 text-xs">
+            <span className="hidden sm:block">Choose Language</span>
+            <select className="border border-slate-400 bg-white px-2 py-1.5 text-sm" value={shownLang || ''} onChange={(e) => setLang(e.target.value)} aria-label="Question language">
+              {langs.map((l) => <option key={l} value={l}>{LANG_LABELS[l] || l.toUpperCase()}</option>)}
+            </select>
+          </label>
+        )}
+        <button type="button" className="flex shrink-0 flex-col items-center rounded border border-slate-400 px-2 py-1 lg:hidden" onClick={() => setPaletteOpen(true)} aria-label="Open question palette">
+          <Icon name="list" className="size-5" />
           <span className="text-xs tabular-nums">{counts.answered + counts['answered-marked']}/{questions.length}</span>
         </button>
       </header>
 
       {/* Sections */}
-      <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-800 dark:bg-slate-900" aria-label="Sections">
+      <nav className="flex shrink-0 overflow-x-auto border-b border-slate-300 bg-slate-100" aria-label="Sections">
         {exam.sections.map((s, i) => {
           const c = countStatuses(questions.filter((x) => x.subjectIndex === i), responses)
           const first = questions.findIndex((x) => x.subjectIndex === i)
           return (
             <button
               key={i}
+              type="button"
               onClick={() => goTo(first)}
-              title={`Answered: ${c.answered}\nNot answered: ${c['not-answered']}\nNot visited: ${c['not-visited']}\nMarked for review: ${c.marked}\nAnswered & marked: ${c['answered-marked']}`}
-              className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap ${i === q.subjectIndex ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'}`}
+              aria-current={i === q.subjectIndex ? 'true' : undefined}
+              title={LEGEND.map(([k, label]) => `${label.split(' (')[0]}: ${c[k]}`).join('\n')}
+              className={`shrink-0 border-r border-slate-300 px-4 py-2 text-sm font-bold whitespace-nowrap ${i === q.subjectIndex ? 'bg-[#2a68a8] text-white' : 'text-[#22568c] hover:bg-white'}`}
             >
               {s.subjects?.subject_name || `Subject ${i + 1}`}
             </button>
@@ -493,60 +562,62 @@ export default function Exam() {
 
       <div className="flex min-h-0 flex-1">
         <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-200 px-4 py-2 text-sm dark:border-slate-800">
-            <span className="font-semibold">Question {posInSection}</span>
-            <span className="rounded bg-slate-100 px-1.5 text-xs font-medium dark:bg-slate-800">{q.type === 'nat' ? 'NAT' : 'MCQ'}</span>
-            <span className="text-slate-500">Marks <b className="text-emerald-600">+{q.marks}</b> / <b className="text-red-600">−{q.negative || 0}</b></span>
-            <span className="text-slate-500 tabular-nums"><Icon name="clock" className="inline size-3.5" /> {mmss(timeOn(q.question_id, now))}</span>
-            {langs.length > 1 && (
-              <select className="select ml-auto py-1" value={shownLang || ''} onChange={(e) => setLang(e.target.value)} aria-label="Question language">
-                {langs.map((l) => <option key={l} value={l}>{LANG_LABELS[l] || l.toUpperCase()}</option>)}
-              </select>
-            )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-300 px-4 py-2 text-xs sm:text-sm">
+            <h1 className="text-base font-bold">Question {posInSection}:</h1>
+            <span className="ml-auto">Type: <b>{TYPE_LABELS[q.type] || 'MCQ'}</b></span>
+            <span>Marks: <b className="text-[#35841a]">+{q.marks}</b> <b className="text-red-700">−{q.negative || 0}</b></span>
+            <span className="tabular-nums">Time: <b>{mmss(timeOn(q.question_id, now))}</b></span>
           </div>
 
-          <div ref={scroller} className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <div ref={scroller} className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
             {saveWarning && (
-              <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+              <p className="mb-4 border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 Some answers haven&apos;t reached the server yet. They&apos;ll be retried automatically; check your connection.
               </p>
             )}
-            <RichHtml html={block.question} className="mb-6 text-base leading-relaxed text-slate-800 dark:text-slate-100" />
+            <RichHtml html={block.question} className="mb-5 text-base leading-relaxed" />
             {q.type === 'nat' ? (
-              <input type="number" step="any" inputMode="decimal" className="input max-w-xs text-lg" placeholder="Enter your answer" aria-label="Your answer" value={natDraft} onChange={(e) => setNatDraft(e.target.value)} />
+              <input type="number" step="any" inputMode="decimal" className="w-full max-w-xs border border-slate-500 px-3 py-2 text-lg" placeholder="Enter your answer" aria-label="Your answer" value={draft ?? ''} onChange={(e) => setDraft(e.target.value)} />
             ) : (
-              <div className="space-y-2" role="radiogroup">
-                {(block.options || []).map((o, i) => {
-                  const on = Array.isArray(saved.value) ? saved.value.includes(i) : saved.value === i
-                  return (
-                    <label key={i} className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 px-4 py-3 transition ${on ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-slate-200 hover:border-slate-300 dark:border-slate-700'}`}>
-                      <input type="radio" name={`opt-${q.question_id}`} className="mt-1 size-4 accent-indigo-600" checked={on} onChange={() => selectOption(i)} />
-                      <span className="font-semibold text-slate-500">{LETTERS[i] || i + 1}.</span>
-                      <RichHtml html={optionHtml(o)} className="min-w-0 flex-1" />
-                    </label>
-                  )
-                })}
+              <div className="space-y-1" role={multi ? 'group' : 'radiogroup'} aria-label="Options">
+                {multi && <p className="mb-2 text-sm font-bold">Select all the correct options.</p>}
+                {(block.options || []).map((o, i) => (
+                  <label key={i} className="flex cursor-pointer items-start gap-3 px-2 py-2 hover:bg-[#e5f1fb]">
+                    <input type={multi ? 'checkbox' : 'radio'} name={`opt-${q.question_id}`} className="mt-1 size-4 shrink-0 accent-[#2a68a8]" checked={Array.isArray(draft) ? draft.includes(i) : draft === i} onChange={() => selectOption(i)} />
+                    <span className="font-bold">{LETTERS[i] || i + 1}.</span>
+                    <RichHtml html={optionHtml(o)} className="min-w-0 flex-1" />
+                  </label>
+                ))}
               </div>
             )}
+            {unsavedPick && <p className="mt-4 text-sm font-bold text-[#c25e00]">Not saved yet. Click Save &amp; Next to save this answer.</p>}
           </div>
 
-          <footer className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <button className="btn-outline btn-sm" onClick={markAndNext}>Mark for review &amp; next</button>
-            <button className="btn-outline btn-sm" onClick={clearResponse}>Clear response</button>
-            <div className="ml-auto flex gap-2">
-              <button className="btn-outline btn-sm" disabled={index === 0} onClick={() => goTo(index - 1)}><Icon name="chevronLeft" className="size-4" /> Back</button>
-              <button className="btn btn-sm" onClick={saveAndNext}>Save &amp; next</button>
+          <footer className="shrink-0">
+            <div className="grid grid-cols-2 gap-2 border-t border-slate-300 px-3 py-2.5 sm:flex sm:flex-wrap sm:px-4">
+              <ExamButton tone="green" onClick={saveAndNext}>Save &amp; Next</ExamButton>
+              <ExamButton onClick={clearResponse}>Clear Response</ExamButton>
+              <ExamButton tone="orange" onClick={saveAndMark}>Save &amp; Mark for Review</ExamButton>
+              <ExamButton tone="blue" onClick={markAndNext}>Mark for Review &amp; Next</ExamButton>
+            </div>
+            <div className="flex gap-2 border-t border-slate-300 bg-slate-200 px-3 py-2.5 sm:px-4">
+              <ExamButton disabled={index === 0} onClick={() => goTo(index - 1)}>&lt;&lt; Back</ExamButton>
+              <ExamButton disabled={index === questions.length - 1} onClick={() => goTo(index + 1)}>Next &gt;&gt;</ExamButton>
+              <ExamButton tone="green" className="ml-auto" onClick={openSubmit}>Submit</ExamButton>
             </div>
           </footer>
         </section>
 
-        <aside className="hidden w-80 shrink-0 border-l border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-900">{palette}</aside>
+        <aside className={`relative hidden shrink-0 border-l border-slate-300 transition-[width] duration-200 lg:block ${panelOpen ? 'w-88' : 'w-0'}`}>
+          <PanelTab open={panelOpen} onClick={() => setPanelOpen((v) => !v)} />
+          <div className="h-full overflow-hidden" inert={!panelOpen}><div className="h-full w-88">{palette}</div></div>
+        </aside>
       </div>
 
       {paletteOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setPaletteOpen(false)} />
-          <aside className="absolute inset-y-0 right-0 w-80 max-w-[90vw] bg-white shadow-xl dark:bg-slate-900">{palette}</aside>
+          <aside className="absolute inset-y-0 right-0 w-80 max-w-[90vw] bg-white shadow-xl"><PanelTab open onClick={() => setPaletteOpen(false)} />{palette}</aside>
         </div>
       )}
 
@@ -574,30 +645,34 @@ export default function Exam() {
       <Modal
         open={submitOpen}
         onClose={() => !timeUp && !submitting && setSubmitOpen(false)}
-        title={timeUp ? 'Time is up' : 'Submit test?'}
-        size="sm"
+        title={timeUp ? 'Time is up' : 'Exam Summary'}
+        size="lg"
         footer={
           <>
-            {!timeUp && <button className="btn-outline" disabled={submitting} onClick={() => setSubmitOpen(false)}>Keep working</button>}
-            <button className="btn" disabled={submitting} onClick={() => doSubmit(timeUp)}>{submitting ? 'Submitting…' : submitError ? 'Try again' : 'Submit'}</button>
+            {!timeUp && <ExamButton disabled={submitting} onClick={() => setSubmitOpen(false)}>Back to exam</ExamButton>}
+            <ExamButton tone="green" disabled={submitting} onClick={() => doSubmit(timeUp)}>{submitting ? 'Submitting…' : submitError ? 'Try again' : 'Submit'}</ExamButton>
           </>
         }
       >
         <p className="mb-4 text-sm text-slate-500">{timeUp ? 'Your test is being submitted.' : "You won't be able to change your answers after submitting."}</p>
-        <dl className="grid grid-cols-2 gap-2 text-sm">
-          {[
-            ['Total questions', questions.length],
-            ['Answered', counts.answered + counts['answered-marked']],
-            ['Not answered', counts['not-answered']],
-            ['Marked for review', counts.marked],
-            ['Not visited', counts['not-visited']],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
-              <dt className="text-xs text-slate-500">{k}</dt>
-              <dd className="text-lg font-semibold tabular-nums">{v}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-center text-xs sm:text-sm [&_td]:border [&_td]:border-slate-300 [&_td]:p-2 [&_th]:border [&_th]:border-slate-300 [&_th]:p-2">
+            <thead className="bg-[#2a68a8] text-white">
+              <tr>{['Section', 'Questions', 'Answered', 'Not Answered', 'Marked for Review', 'Answered & Marked', 'Not Visited'].map((h) => <th key={h}>{h}</th>)}</tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {[...exam.sections.map((s, i) => [s.subjects?.subject_name || `Subject ${i + 1}`, questions.filter((x) => x.subjectIndex === i)]), ...(exam.sections.length > 1 ? [['Total', questions]] : [])].map(([name, list], i) => {
+                const c = countStatuses(list, responses)
+                return (
+                  <tr key={i} className={name === 'Total' ? 'bg-slate-100 font-bold' : ''}>
+                    <td className="text-left">{name}</td><td>{list.length}</td><td>{c.answered}</td><td>{c['not-answered']}</td><td>{c.marked}</td><td>{c['answered-marked']}</td><td>{c['not-visited']}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {unsavedPick && !submitting && <p className="mt-3 text-sm font-bold text-[#c25e00]">The answer on your current question isn&apos;t saved, so it won&apos;t be counted. Go back and click Save &amp; Next to keep it.</p>}
         {unanswered > 0 && !timeUp && <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">{unanswered === 1 ? '1 question has' : `${unanswered} questions have`} no answer yet.</p>}
         {submitError && <p className="mt-3 text-sm text-red-600">{submitError}</p>}
       </Modal>
