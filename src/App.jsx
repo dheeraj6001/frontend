@@ -8,9 +8,11 @@ import { ToastProvider } from './components/Toast'
 //   /student/*     student panel
 //   /admin/*       institute admin panel
 //   /superadmin/*  platform owner panel
+//   /notebook      a student's own notebook, on its own page
 const StudentApp = lazy(() => import('./student/StudentApp'))
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const SuperadminApp = lazy(() => import('./superadmin/SuperadminApp'))
+const NotebookApp = lazy(() => import('./notebook/NotebookApp'))
 
 function Fallback() {
   return <div className="grid min-h-screen place-items-center text-sm text-slate-400">Loading…</div>
@@ -29,6 +31,7 @@ export default function App() {
               <Route path="/student/*" element={<StudentApp />} />
               <Route path="/admin/*" element={<AdminApp />} />
               <Route path="/superadmin/*" element={<SuperadminApp />} />
+              <Route path="/notebook" element={<NotebookApp />} />
               <Route path="*" element={<Navigate to="/student/dashboard" replace />} />
             </Routes>
           </Suspense>

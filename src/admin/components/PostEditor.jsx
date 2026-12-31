@@ -15,9 +15,10 @@ const TOOLBAR = [
 /**
  * value: HTML. onChange(html). Like RichText it is uncontrolled while typing; pass a new
  * `resetKey` to load a different value (eg. after the post has been fetched).
+ * topOffset: height of what covers the top of the window (the admin top bar).
  * uploadImage(file) → URL: replaces the admin media library upload (the superadmin panel has its own).
  */
-export default function PostEditor({ value = '', onChange, placeholder = 'Start writing your post…', resetKey, className, uploadImage }) {
+export default function PostEditor({ value = '', onChange, placeholder = 'Start writing your post…', resetKey, className, uploadImage, topOffset = 64 }) {
   const host = useRef(null)
   const editor = useRef(null)
   const latest = useRef({ value, onChange, uploadImage })
@@ -40,7 +41,7 @@ export default function PostEditor({ value = '', onChange, placeholder = 'Start 
           removePlugins: PREMIUM,
           toolbar: { items: TOOLBAR, shouldNotGroupWhenFull: false },
           placeholder,
-          ui: { viewportOffset: { top: 64 } }, // the admin top bar's height
+          ui: { viewportOffset: { top: topOffset } },
           heading: {
             options: [
               { model: 'paragraph', title: 'Paragraph', class: 'ck-heading_paragraph' },

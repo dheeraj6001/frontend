@@ -146,6 +146,23 @@ html.admin-panel body {
 .post-editor .ck-content img { max-width: 100%; height: auto; }
 .post-editor .ck-content hr { margin: 1.5em 0; border-color: var(--color-line); }
 
+/* The /notebook page: a light gray writing area in a thin border. It reaches the bottom of the
+   window (12.75rem is the bar, title and toolbar above it), so a click anywhere on the sheet starts typing. */
+.notebook-sheet .post-editor .ck.ck-editor__top { top: 0; }
+.notebook-sheet .post-editor .ck.ck-editor__top .ck-sticky-panel__content { border: 0 !important; box-shadow: none !important; }
+.notebook-sheet .post-editor .ck.ck-editor__top .ck.ck-toolbar { border: 1px solid #d9deea !important; border-radius: 0.75rem 0.75rem 0 0 !important; background: #fff; }
+.notebook-sheet .post-editor .ck.ck-editor__editable_inline { min-height: calc(100dvh - 12.75rem); padding: 1.25rem 1.25rem 2rem !important; border: 1px solid #d9deea !important; border-top: 0 !important; border-radius: 0 0 0.75rem 0.75rem !important; background: var(--color-page); box-shadow: none !important; }
+.notebook-sheet .post-editor .ck.ck-editor__editable_inline.ck-focused { border-color: #b4bed4 !important; }
+
+/* Branch lines of the section tree on its cover: a stem down from the folder, and an elbow to every row (1.125rem is
+   the middle of a 2.25rem row). The stem ends at the last row's elbow. */
+.notebook-tree { margin-left: 0.75rem; }
+.notebook-tree > li { position: relative; padding-left: 0.9rem; }
+.notebook-tree > li::before, .notebook-tree > li::after { content: ''; position: absolute; left: 0; pointer-events: none; }
+.notebook-tree > li::before { top: 0; bottom: 0; border-left: 1px solid rgb(255 255 255 / 0.25); }
+.notebook-tree > li:last-child::before { bottom: auto; height: 1.125rem; }
+.notebook-tree > li::after { top: 1.125rem; width: 0.7rem; border-top: 1px solid rgb(255 255 255 / 0.25); }
+
 /* Question editor (components/QuestionEditor.jsx): the same for question, option and solution text. */
 .question-editor { --ck-border-radius: 0.6rem; --ck-color-base-border: var(--color-line); --ck-color-focus-border: var(--color-brand); --ck-color-toolbar-background: var(--color-page); }
 .question-editor .ck-editor__editable_inline { min-height: var(--min-height); padding: 0.1rem 0.75rem !important; font-size: 0.875rem; line-height: 1.5; }

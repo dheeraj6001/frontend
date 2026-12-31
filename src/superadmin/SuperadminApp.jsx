@@ -11,6 +11,7 @@ import Enquiries from './pages/Enquiries'
 import Health from './pages/Health'
 import Institutes from './pages/Institutes'
 import LiveChat from './pages/LiveChat'
+import Notebook from './pages/Notebook'
 import Profile from './pages/Profile'
 import Questions from './pages/Questions'
 import RecycleBin from './pages/RecycleBin'
@@ -22,7 +23,7 @@ import Usage from './pages/Usage'
 
 // Same menu as backend/app/templates/superadmin/partials/sidemenu.html.
 const NAV = [
-  { section: 'Overview', items: [{ to: '/superadmin/dashboard', label: 'Dashboard', icon: 'dashboard' }] },
+  { section: 'Overview', items: [{ to: '/superadmin/dashboard', label: 'Dashboard', icon: 'dashboard' }, { to: '/superadmin/notebook', label: 'Notebook', icon: 'book' }] },
   {
     section: 'Manage',
     items: [
@@ -65,6 +66,7 @@ export default function SuperadminApp() {
         }
       >
         <Route path="dashboard" element={<Dashboard />} />
+        <Route path="notebook" element={<Notebook />} />
         <Route path="institutes" element={<Institutes />} />
         <Route path="students" element={<Students />} />
         <Route path="tests" element={<Tests />} />

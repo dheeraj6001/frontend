@@ -68,6 +68,17 @@ export const blogs = {
   },
 }
 
+// notebookController: the signed-in superadmin's own notes
+export const notebook = {
+  get: () => get('/notebook'),
+  send: (path, options) => request(`${SA}/notebook${path}`, options),
+  upload: (file) => {
+    const body = new FormData()
+    body.append('file', file)
+    return send('POST', '/notebook/upload', body).then((r) => r.file)
+  },
+}
+
 export const enquiries = {
   list: (q) => get('/enquiry/', q),
   stats: (q) => get('/enquiry/stats', q),
