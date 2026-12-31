@@ -19,6 +19,9 @@ export const institutes = {
   update: (id, body) => send('PUT', `/institutes/${encodeURIComponent(id)}`, body),
   remove: (id) => send('DELETE', `/institutes/${encodeURIComponent(id)}`),
   setStatus: (id, active) => send('PUT', `/institutes/${encodeURIComponent(id)}/status`, { active }),
+  api: (id) => get(`/institutes/${enc(id)}/api`).then((r) => r.api),
+  setApi: (id, enabled) => send('PUT', `/institutes/${enc(id)}/api`, { enabled }).then((r) => r.api),
+  regenerateApiKey: (id) => send('POST', `/institutes/${enc(id)}/api/regenerate`).then((r) => r.api),
   openAdmin: (id) => send('POST', `/institutes/${encodeURIComponent(id)}/open-admin`),
 }
 
@@ -44,6 +47,25 @@ export const questions = {
   institutes: () => get('/qbank/institutes'),
   update: (id, body) => send('PUT', `/qbank/${encodeURIComponent(id)}`, body),
   remove: (id) => send('DELETE', `/qbank/${encodeURIComponent(id)}`),
+}
+
+export const blogs = {
+  list: (q) => get('/blog/', q),
+  stats: (q) => get('/blog/stats', q),
+  institutes: () => get('/blog/institutes'),
+  categories: (q) => get('/blog/categories', q),
+  get: (id) => get(`/blog/${enc(id)}`),
+  create: (body) => send('POST', '/blog/', body),
+  update: (id, body) => send('PUT', `/blog/${enc(id)}`, body),
+  remove: (id) => send('DELETE', `/blog/${enc(id)}`),
+  keys: (institute) => get('/blog/keys', { institute }),
+  revokeKey: (id) => send('DELETE', `/blog/keys/${enc(id)}`),
+  upload: (file, institute) => {
+    const body = new FormData()
+    body.append('file', file)
+    body.append('institute', institute)
+    return send('POST', '/blog/upload', body)
+  },
 }
 
 export const enquiries = {

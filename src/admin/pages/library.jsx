@@ -1,7 +1,7 @@
 // Packages, books, documents and categories.
 // Backend: packageController.py (/api/admin/packages), ebookController.py (/api/admin/ebooks),
 // miscController.py (/api/admin/misc: documents, category, courses, subjects).
-import { BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderPlus, Image as ImageIcon, IndianRupee, Package, Pencil, Plus, Send, Settings, Sparkles, Trash2, Upload, UserPlus, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardList, Eye, EyeOff, FileText, FolderOpen, FolderInput, FolderPlus, GripVertical, Image as ImageIcon, IndianRupee, Package, Pencil, Plus, Send, Settings, Sparkles, Trash2, Upload, UserPlus, Users, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
@@ -44,6 +44,7 @@ import { useCategoryTree } from '../lib/useCategoryTree'
 
 const PKG = '/api/admin/packages/'
 const CAT = '/api/admin/misc/category'
+const TREE = '/api/admin/topic-tree/' // Topics page: 1st level (exam) = a package's course, 2nd level = its subject
 const COVER_GRADIENTS = ['from-blue-500 to-indigo-600', 'from-emerald-500 to-teal-600', 'from-purple-500 to-fuchsia-600', 'from-amber-500 to-orange-600', 'from-rose-500 to-pink-600', 'from-cyan-500 to-sky-600']
 const gradientFor = (id) => COVER_GRADIENTS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COVER_GRADIENTS.length]
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v))
@@ -141,8 +142,6 @@ function HighlightsField({ value, onChange }) {
 
 function PackageFormModal({ pkg, onClose, onSaved }) {
   const editing = !!pkg
-  const courses = useApi(editing ? '/api/admin/misc/courses/' : null)
-  const subjects = useApi(editing ? '/api/admin/misc/subjects/' : null)
   const [f, setF] = useState(() => ({
     name: pkg?.name ?? '',
     description: pkg?.description ?? '',
@@ -157,6 +156,10 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
     highlights: pkg?.highlights || [],
     cover_image: pkg?.cover_image ?? '',
   }))
+  const courses = useApi(editing ? TREE : null, { level: 'exam' }).stale || []
+  const subjectsRes = useApi(editing && f.courseId ? TREE : null, { parentId: f.courseId })
+  // Only the chosen course's: the last course's subjects are kept while the new ones load.
+  const subjects = (f.courseId && subjectsRes.stale || []).filter((s) => s.parentId === f.courseId)
   const put = (patch) => setF((p) => ({ ...p, ...patch }))
   const set = (k) => (e) => put({ [k]: e.target.value })
   const price = f.free ? 0 : Number(f.price) || 0
@@ -177,7 +180,9 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
       cover_image: f.cover_image,
     }
     if (editing) {
-      await request(`${PKG}${idOf(pkg._id)}`, { method: 'PUT', body: { ...body, courseId: f.courseId || null, subjectId: f.subjectId || null } })
+      // Sent only when changed, so a course or subject since deleted from Topics doesn't block other edits.
+      const moved = f.courseId !== idOf(pkg.course_id) || f.subjectId !== idOf(pkg.subject_id)
+      await request(`${PKG}${idOf(pkg._id)}`, { method: 'PUT', body: { ...body, ...(moved && { courseId: f.courseId || null, subjectId: f.subjectId || null }) } })
       onSaved(idOf(pkg._id))
     } else {
       const r = await request(PKG, { method: 'POST', body })
@@ -185,14 +190,12 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
     }
   }
 
-  const courseRows = withIds(courses.stale?.results)
-  const subjectRows = withIds(subjects.stale?.results).filter((s) => !f.courseId || !s.course_id || idOf(s.course_id) === f.courseId)
   const mrp = Number(f.mrp) || 0
   const off = mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0
   const validityChanged = editing && String(pkg.validity_days || '') !== f.validityDays
   const published = f.status === 'published'
   const rupee = 'pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-ink-2'
-  const label = 'text-[13px] font-semibold text-ink'
+  const label = 'text-sm font-semibold text-ink'
 
   return (
     <FormModal side title={editing ? 'Edit package' : 'Create package'} submitLabel={editing ? 'Save changes' : 'Create package'} onSubmit={submit} onClose={onClose}>
@@ -240,7 +243,7 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
             <span className={label}>Access after joining</span>
             <div className="flex flex-wrap items-center gap-2">
               {VALIDITY.map(([days, text]) => (
-                <button key={text} type="button" aria-pressed={f.validityDays === days} onClick={() => put({ validityDays: days })} className={cx('h-9 rounded-lg border px-3 text-[13px] font-semibold transition', f.validityDays === days ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink-2 hover:border-brand/40 hover:text-ink')}>{text}</button>
+                <button key={text} type="button" aria-pressed={f.validityDays === days} onClick={() => put({ validityDays: days })} className={cx('h-9 rounded-lg border px-3 text-sm font-semibold transition', f.validityDays === days ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink-2 hover:border-brand/40 hover:text-ink')}>{text}</button>
               ))}
               <span className="relative w-28">
                 <Input type="number" min="1" aria-label="Access in days" value={f.validityDays} onChange={set('validityDays')} placeholder="Custom" className="h-9! pr-11" />
@@ -258,8 +261,8 @@ function PackageFormModal({ pkg, onClose, onSaved }) {
           </div>
           {editing && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Course"><Select value={f.courseId} onChange={set('courseId')} options={[{ value: '', label: 'No course' }, ...courseRows.map((c) => ({ value: c.id, label: c.title }))]} /></Field>
-              <Field label="Subject"><Select value={f.subjectId} onChange={set('subjectId')} options={[{ value: '', label: 'No subject' }, ...subjectRows.map((s) => ({ value: s.id, label: s.title }))]} /></Field>
+              <Field label="Course"><Select value={f.courseId} onChange={(e) => put({ courseId: e.target.value, subjectId: '' })} options={[{ value: '', label: 'No course' }, ...courses.map((c) => ({ value: c._id, label: c.name }))]} /></Field>
+              <Field label="Subject"><Select value={f.subjectId} disabled={!f.courseId} onChange={set('subjectId')} options={[{ value: '', label: f.courseId ? 'No subject' : 'Choose a course first' }, ...subjects.map((s) => ({ value: s._id, label: s.name }))]} /></Field>
             </div>
           )}
         </Section>
@@ -361,7 +364,7 @@ export function PackagesPage() {
   const [deleting, setDeleting] = useState(null) // the package whose deletion is being confirmed
   const [moved, setMoved] = useState({}) // {id: published?} switched here, shown at once
   const [saving, setSaving] = useState([])
-  const courses = withIds(useApi('/api/admin/misc/courses/').stale?.results)
+  const courses = useApi(TREE, { level: 'exam' }).stale || []
   const { rows: cats } = useCategories('packages')
   const res = useApi(PKG, { page, size: 12, search, status, course_id: courseId, category_id: categoryId, with_stats: true })
   const shown = res.data ?? res.stale
@@ -401,7 +404,7 @@ export function PackagesPage() {
         />
         <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <SearchInput placeholder="Search packages" value={text} onChange={(e) => setText(e.target.value)} />
-          <Select aria-label="Course" className="sm:w-40" value={courseId} onChange={(e) => setCourseId(e.target.value)} options={[{ value: '', label: 'All courses' }, ...courses.map((c) => ({ value: c.id, label: c.title }))]} />
+          <Select aria-label="Course" className="sm:w-40" value={courseId} onChange={(e) => setCourseId(e.target.value)} options={[{ value: '', label: 'All courses' }, ...courses.map((c) => ({ value: c._id, label: c.name }))]} />
           <Select aria-label="Category" className="sm:w-40" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} options={[{ value: '', label: 'All categories' }, { value: 'none', label: 'No category' }, ...cats.map((c) => ({ value: c.id, label: c.title }))]} />
           {filtered && <Button variant="ghost" onClick={reset}>Reset</Button>}
           <div className="sm:ml-auto"><Segmented options={['Cards', 'List']} value={view} onChange={setView} /></div>
@@ -642,7 +645,7 @@ const CONTENT = {
 }
 
 /** One row in the package's content list. */
-function ContentRow({ icon: Icon, tone, title, to, href, meta, badge, onRemove }) {
+function ContentRow({ icon: Icon, tone, title, to, href, meta, badge, onMove, onRemove }) {
   const Title = to ? Link : href ? 'a' : 'span'
   const linkProps = to ? { to } : href ? { href, target: '_blank', rel: 'noreferrer' } : {}
   return (
@@ -653,13 +656,14 @@ function ContentRow({ icon: Icon, tone, title, to, href, meta, badge, onRemove }
         {meta && <div className="truncate text-xs text-ink-2">{meta}</div>}
       </div>
       {badge}
+      {onMove && <IconButton icon={FolderInput} label="Move to a folder" tone="brand" onClick={onMove} />}
       <IconButton icon={Trash2} label="Remove from package" tone="danger" onClick={onRemove} />
     </li>
   )
 }
 
 /** Tests live inside folders (which can nest). Top level only holds folders; tests added before folders existed show as "Not in a folder". */
-function FolderTests({ folders, tests, folder, setFolder, totalQuestions, onNewFolder, onAddTests, onRename, onDeleteFolder, onRemoveTest }) {
+function FolderTests({ folders, tests, folder, setFolder, totalQuestions, onNewFolder, onAddTests, onRename, onDeleteFolder, onRemoveTest, onArrange, onMoveTest }) {
   const byId = new Map(folders.map((f) => [f._id, f]))
   const current = folder && byId.get(folder) ? folder : null
   const trail = []
@@ -681,7 +685,8 @@ function FolderTests({ folders, tests, folder, setFolder, totalQuestions, onNewF
       padded={false}
       title={`Tests${totalQuestions ? ` · ${plural(totalQuestions, 'question')}` : ''}`}
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {(subFolders.length > 1 || here.length > 1) && <Button size="sm" variant="secondary" icon={ArrowUpDown} onClick={() => onArrange({ folder: current, folders: subFolders, tests: here })}>Arrange</Button>}
           <Button size="sm" variant="secondary" icon={FolderPlus} onClick={onNewFolder}>New folder</Button>
           {current && <Button size="sm" icon={Plus} onClick={onAddTests}>Add tests</Button>}
         </div>
@@ -728,12 +733,95 @@ function FolderTests({ folders, tests, folder, setFolder, totalQuestions, onNewF
               to={`/admin/tests/${t.id}`}
               meta={[current ? null : 'Not in a folder', plural(t.total_qs ?? 0, 'question'), t.time_limit ? `${t.time_limit} min` : null].filter(Boolean).join(' · ')}
               badge={<StatusBadge status={t.status === 'published' ? 'Published' : 'Draft'} />}
+              onMove={folders.some((f) => f._id !== current) ? () => onMoveTest(t, current) : undefined}
               onRemove={() => onRemoveTest(t)}
             />
           ))}
         </ul>
       )}
     </Card>
+  )
+}
+
+/** Rows to put in order: drag them, or use the arrows. */
+function OrderList({ title, icon: Icon, tone, items, nameOf: name, onChange }) {
+  const [drag, setDrag] = useState(null)
+  const move = (from, to) => {
+    if (from === null || from === to || to < 0 || to >= items.length) return
+    const out = [...items]
+    out.splice(to, 0, out.splice(from, 1)[0])
+    onChange(out)
+  }
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+      <ol className="grid gap-2">
+        {items.map((x, i) => (
+          <li
+            key={x._id}
+            draggable
+            onDragStart={(e) => { e.dataTransfer.setData('text/plain', ''); setDrag(i) }}
+            onDragOver={(e) => { if (drag !== null) e.preventDefault() }}
+            onDrop={(e) => { e.preventDefault(); move(drag, i); setDrag(null) }}
+            onDragEnd={() => setDrag(null)}
+            className={cx('flex cursor-grab items-center gap-3 rounded-xl border bg-white p-2.5', drag === i ? 'border-brand opacity-60' : 'border-line')}
+          >
+            <GripVertical className="size-4 shrink-0 text-ink-2" />
+            <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg', tone)}><Icon className="size-4" /></span>
+            <span className="min-w-0 flex-1 text-sm font-semibold break-words">{name(x)}</span>
+            <IconButton icon={ArrowUp} label={`Move ${name(x)} up`} disabled={i === 0} onClick={() => move(i, i - 1)} />
+            <IconButton icon={ArrowDown} label={`Move ${name(x)} down`} disabled={i === items.length - 1} onClick={() => move(i, i + 1)} />
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+/** Order of the folders and tests directly inside one folder of a package (folder null = top level). */
+function ArrangeModal({ pkgId, folder, folders, tests, onClose, onSaved }) {
+  const [f, setF] = useState(folders)
+  const [t, setT] = useState(tests)
+  const ids = (rows) => rows.map((x) => x._id)
+  return (
+    <FormModal
+      side
+      title="Arrange folders and tests"
+      submitLabel="Save order"
+      onClose={onClose}
+      onSubmit={async () => {
+        await request(`${PKG}${pkgId}/arrange`, { method: 'PUT', body: { folder_id: folder, folders: ids(f), tests: ids(t) } })
+        onSaved()
+      }}
+    >
+      <p className="text-sm text-ink-2">Drag a row, or use the arrows. Students see the tests in this order.</p>
+      {f.length > 0 && <OrderList title="Folders" icon={FolderOpen} tone="bg-amber-50 text-amber-600" items={f} nameOf={(x) => x.name} onChange={setF} />}
+      {t.length > 0 && <OrderList title="Tests" icon={ClipboardList} tone="bg-brand-soft text-brand" items={t} nameOf={(x) => x.test_name || 'Untitled test'} onChange={setT} />}
+    </FormModal>
+  )
+}
+
+/** Move a test to another folder of its package. `from`: the folder it is in (null = none). */
+function MoveTestModal({ pkgId, test, from, folders, onClose, onSaved }) {
+  const [to, setTo] = useState('')
+  const byId = new Map(folders.map((f) => [f._id, f]))
+  const pathOf = (f) => (f.parent_id && byId.has(f.parent_id) ? `${pathOf(byId.get(f.parent_id))} › ` : '') + f.name
+  return (
+    <FormModal
+      title="Move to a folder"
+      submitLabel="Move"
+      onClose={onClose}
+      onSubmit={async () => {
+        if (!to) throw new Error('Choose a folder.')
+        await request(`${PKG}${pkgId}/tests/${test._id}/folder`, { method: 'PUT', body: { folder_id: to } })
+        onSaved(`Test moved to “${byId.get(to).name}”.`)
+      }}
+    >
+      <p className="text-sm text-ink-2">{test.test_name || 'Untitled test'}</p>
+      <Field label="Folder" required>
+        <Select value={to} onChange={(e) => setTo(e.target.value)} options={[{ value: '', label: 'Choose…' }, ...folders.filter((f) => f._id !== from).map((f) => ({ value: f._id, label: pathOf(f) }))]} />
+      </Field>
+    </FormModal>
   )
 }
 
@@ -888,6 +976,8 @@ export function PackageDetailPage() {
               onRename={(f) => setModal({ folderForm: { ...f, rename: true } })}
               onDeleteFolder={(f, n) => setModal({ delFolder: { f, n } })}
               onRemoveTest={(t) => setModal({ remove: { kind: 'tests', item: t } })}
+              onArrange={(arrange) => setModal({ arrange })}
+              onMoveTest={(test, from) => setModal({ move: { test, from } })}
             />
           ) : (
             <Card
@@ -1030,6 +1120,8 @@ export function PackageDetailPage() {
           onSaved={() => done('File uploaded and added to this package.')}
         />
       )}
+      {modal?.move && <MoveTestModal pkgId={id} {...modal.move} folders={p.folders || []} onClose={() => setModal(null)} onSaved={done} />}
+      {modal?.arrange && <ArrangeModal pkgId={id} {...modal.arrange} onClose={() => setModal(null)} onSaved={() => done('Order saved.')} />}
       {modal?.folderForm && (
         <FolderFormModal
           folder={modal.folderForm}
@@ -1298,7 +1390,7 @@ function BookEditor({ id, panel }) {
     <EditorCard title="Search engine listing" sub="How the book page looks on Google. Left blank, the title and description are used.">
       <div className="mb-4 rounded-xl border border-line bg-page px-4 py-3">
         <div className="truncate text-xs text-emerald-700">…/books/{slugPreview}</div>
-        <div className="truncate text-[15px] font-semibold text-blue-700">{f.meta_title || f.title || 'Book title'}</div>
+        <div className="truncate text-base font-semibold text-blue-700">{f.meta_title || f.title || 'Book title'}</div>
         <div className="line-clamp-2 text-xs text-ink-2">{f.meta_description || f.description || 'Book description shows here.'}</div>
       </div>
       <div className="grid gap-4">
@@ -1312,8 +1404,8 @@ function BookEditor({ id, panel }) {
     <EditorCard title="Store preview">
       <div className="flex gap-3">
         <div className={cx('relative grid aspect-[3/4] w-24 shrink-0 place-items-center overflow-hidden rounded-lg p-2 text-center shadow', !f.cover_image && `bg-linear-135 ${gradientFor(id || 'new')}`)}>
-          {f.cover_image ? <img src={f.cover_image} alt="" className="absolute inset-0 size-full object-cover" /> : <span className="text-[11px] font-bold text-white">{f.title || 'Cover'}</span>}
-          {f.badge && <span className="absolute top-1 left-1 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-ink">{f.badge}</span>}
+          {f.cover_image ? <img src={f.cover_image} alt="" className="absolute inset-0 size-full object-cover" /> : <span className="text-xs font-bold text-white">{f.title || 'Cover'}</span>}
+          {f.badge && <span className="absolute top-1 left-1 rounded bg-amber-400 px-1.5 py-0.5 text-xs font-bold text-ink">{f.badge}</span>}
         </div>
         <div className="min-w-0 text-sm">
           <div className="line-clamp-2 font-bold">{f.title || 'Book title'}</div>

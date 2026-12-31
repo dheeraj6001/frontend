@@ -154,15 +154,15 @@ export function FileField({ endpoint, value, onChange, accept = 'image/png,image
         {value && !image && (
           <a href={value} target="_blank" rel="noreferrer" className="max-w-56 truncate text-sm font-semibold text-brand underline">{value.split('/').pop()}</a>
         )}
-        <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-line bg-white px-3 text-[13px] font-semibold hover:border-brand/40 hover:text-brand">
+        <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-line bg-white px-3 text-sm font-semibold hover:border-brand/40 hover:text-brand">
           <input type="file" accept={accept} className="sr-only" onChange={pick} disabled={busy} />
           {busy ? 'Uploading…' : value ? 'Replace' : label}
         </label>
         {image && !busy && (
-          <button type="button" className="text-[13px] font-semibold text-brand hover:underline" onClick={() => setLibrary(true)}>From library</button>
+          <button type="button" className="text-sm font-semibold text-brand hover:underline" onClick={() => setLibrary(true)}>From library</button>
         )}
         {value && !busy && (
-          <button type="button" className="text-[13px] font-semibold text-red-600 hover:underline" onClick={() => onChange('')}>Remove</button>
+          <button type="button" className="text-sm font-semibold text-red-600 hover:underline" onClick={() => onChange('')}>Remove</button>
         )}
       </div>
       {error && <span className="text-xs text-red-600">{error}</span>}

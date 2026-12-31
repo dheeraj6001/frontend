@@ -126,16 +126,16 @@ export function ScoreProgress({ questions, passScore, maxScore }) {
         {ticks.map((v) => (
           <g key={v}>
             <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} stroke={C.grid} strokeWidth="1" strokeDasharray={v === passScore && v !== 0 ? '4 4' : undefined} />
-            <text x={P.l - 6} y={y(v)} dy="0.32em" textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">{fmt(v)}</text>
+            <text x={P.l - 6} y={y(v)} dy="0.32em" textAnchor="end" className="fill-slate-500 text-xs tabular-nums">{fmt(v)}</text>
           </g>
         ))}
         {passScore > 0 && (
-          <text x={W - P.r} y={y(passScore) - 5} textAnchor="end" className="fill-slate-500 text-[10px]">Pass mark {fmt(passScore)}</text>
+          <text x={W - P.r} y={y(passScore) - 5} textAnchor="end" className="fill-slate-500 text-xs">Pass mark {fmt(passScore)}</text>
         )}
         <path d={path} fill="none" stroke={C.you} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         {pts.map((p, i) => (
           (i % every === 0 || i === pts.length - 1) && (
-            <text key={p.n} x={x(i)} y={H - 8} textAnchor="middle" className="fill-slate-400 text-[10px]">Q{p.n}</text>
+            <text key={p.n} x={x(i)} y={H - 8} textAnchor="middle" className="fill-slate-400 text-xs">Q{p.n}</text>
           )
         ))}
         {h && (
@@ -181,7 +181,7 @@ export function TimeColumns({ questions, avg }) {
   return (
     <div data-chart className="relative">
       <div className="flex gap-2">
-        <div className="flex h-44 flex-col justify-between py-0 text-right text-[10px] text-slate-400 tabular-nums">
+        <div className="flex h-44 flex-col justify-between py-0 text-right text-xs text-slate-400 tabular-nums">
           <span>{secs(max)}</span>
           <span>0s</span>
         </div>
@@ -189,7 +189,7 @@ export function TimeColumns({ questions, avg }) {
           <div className="relative flex h-44 items-end gap-0.5 border-b border-slate-200">
             {avg > 0 && (
               <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-400" style={{ bottom: `${(avg / max) * 100}%` }}>
-                <span className="absolute -top-4 right-0 bg-white px-1 text-[10px] text-slate-500">avg {secs(avg)}</span>
+                <span className="absolute -top-4 right-0 bg-white px-1 text-xs text-slate-500">avg {secs(avg)}</span>
               </div>
             )}
             {questions.map((q) => {
@@ -206,7 +206,7 @@ export function TimeColumns({ questions, avg }) {
               )
             })}
           </div>
-          <div className="mt-1 flex gap-0.5 text-[10px] text-slate-400">
+          <div className="mt-1 flex gap-0.5 text-xs text-slate-400">
             {questions.map((q, i) => (
               <span key={q.n} className="min-w-0 flex-1 text-center">{i % every === 0 ? q.n : ''}</span>
             ))}
@@ -257,7 +257,7 @@ export function SubjectChart({ subjects, compare }) {
           </div>
         </div>
       ))}
-      <div className="flex justify-between pr-[3.25rem] text-[10px] text-slate-400"><span>0%</span><span>50%</span><span>100%</span></div>
+      <div className="flex justify-between pr-[3.25rem] text-xs text-slate-400"><span>0%</span><span>50%</span><span>100%</span></div>
       <Tip tip={tip} />
     </div>
   )

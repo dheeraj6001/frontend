@@ -10,7 +10,7 @@ import Icon from '../components/Icon'
 const inputWrap =
   'flex h-[50px] items-center gap-2.5 rounded-xl border-[1.5px] border-line bg-[#fbfcfe] pl-3.5 pr-2 text-ink-2 transition ' +
   'focus-within:border-brand focus-within:bg-white focus-within:ring-4 focus-within:ring-brand/10'
-const input = 'h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-2/70'
+const input = 'h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-2/70'
 
 const CODE_KEY = 'institute_code' // the code last used here
 const savedCode = () => {
@@ -81,12 +81,12 @@ export default function LoginPage() {
         <h1 className="text-[40px] font-extrabold tracking-tight">
           <span className="text-accent">Admin</span>
         </h1>
-        <p className="max-w-sm text-[17px] leading-relaxed text-white/90">
+        <p className="max-w-sm text-base leading-relaxed text-white/90">
           Manage your students, tests, results and enquiries in one place.
         </p>
         <ul className="mt-2 grid gap-3">
           {['Live numbers from your institute', 'Secure sign-in for owners and staff', 'Works on desktop and mobile'].map((t) => (
-            <li key={t} className="flex items-center gap-2.5 text-[15px]">
+            <li key={t} className="flex items-center gap-2.5 text-base">
               <span className="grid size-[22px] place-items-center rounded-full bg-accent text-xs font-extrabold text-[#3a2a00]">✓</span>
               {t}
             </li>
@@ -173,18 +173,18 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="bg-linear-135 from-brand-light via-brand to-brand-dark inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl text-[15px] font-bold text-white shadow-lg shadow-brand/30 transition hover:shadow-xl hover:shadow-brand/40 active:translate-y-px disabled:cursor-progress disabled:opacity-75"
+            className="bg-linear-135 from-brand-light via-brand to-brand-dark inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl text-base font-bold text-white shadow-lg shadow-brand/30 transition hover:shadow-xl hover:shadow-brand/40 active:translate-y-px disabled:cursor-progress disabled:opacity-75"
           >
             {loading && <span className="size-[18px] animate-spin rounded-full border-[2.5px] border-white/40 border-t-white" aria-hidden="true" />}
             {loading ? 'Logging in…' : 'Log in'}
           </button>
 
           {site?.found && (
-            <button type="button" className="text-center text-[13px] font-semibold text-brand hover:underline" onClick={() => { setByCode(!byCode); setError('') }}>
+            <button type="button" className="text-center text-sm font-semibold text-brand hover:underline" onClick={() => { setByCode(!byCode); setError('') }}>
               {byCode ? `Log in to ${site.name || 'this institute'} instead` : 'Use an institute code instead'}
             </button>
           )}
-          <p className="text-center text-[13px] text-ink-2">Staff accounts use the email and password their admin created.</p>
+          <p className="text-center text-sm text-ink-2">Staff accounts use the email and password their admin created.</p>
         </form>
       </main>
     </div>

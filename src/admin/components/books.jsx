@@ -47,8 +47,8 @@ export function BookCover({ b, className, mini = false }) {
   )
 }
 
-const Draft = () => <span className="absolute top-2 right-2 rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 shadow-sm">Draft</span>
-const Ribbon = ({ text }) => <span className="absolute top-2 left-0 rounded-r bg-accent px-1.5 py-0.5 text-[10px] font-bold text-ink shadow-sm">{text}</span>
+const Draft = () => <span className="absolute top-2 right-2 rounded bg-white/95 px-1.5 py-0.5 text-xs font-bold text-amber-700 shadow-sm">Draft</span>
+const Ribbon = ({ text }) => <span className="absolute top-2 left-0 rounded-r bg-accent px-1.5 py-0.5 text-xs font-bold text-ink shadow-sm">{text}</span>
 
 /** Cover with its ribbon and Draft mark. */
 export function MarkedCover({ b, className }) {

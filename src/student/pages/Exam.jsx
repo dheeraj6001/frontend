@@ -64,7 +64,7 @@ const TONES = {
   white: 'border-slate-400 bg-white text-slate-800 hover:bg-slate-100',
 }
 function ExamButton({ tone = 'white', className = '', ...props }) {
-  return <button type="button" className={`rounded-sm border px-3 py-2 text-xs font-bold uppercase transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2a68a8] disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-[13px] ${TONES[tone]} ${className}`} {...props} />
+  return <button type="button" className={`rounded-sm border px-3 py-2 text-xs font-bold uppercase transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2a68a8] disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm ${TONES[tone]} ${className}`} {...props} />
 }
 
 // Sends one answer, retrying a busy/unreachable server; a 4xx can't be

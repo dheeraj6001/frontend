@@ -3,6 +3,8 @@ import RequireRole from '../auth/RequireRole'
 import LoginScreen from '../components/LoginScreen'
 import PanelLayout from '../components/PanelLayout'
 import ApiDocs from './pages/ApiDocs'
+import BlogEditor from './pages/BlogEditor'
+import Blogs from './pages/Blogs'
 import Dashboard from './pages/Dashboard'
 import DbSchema from './pages/DbSchema'
 import Enquiries from './pages/Enquiries'
@@ -28,6 +30,7 @@ const NAV = [
       { to: '/superadmin/students', label: 'Students', icon: 'users' },
       { to: '/superadmin/tests', label: 'Tests', icon: 'tests' },
       { to: '/superadmin/questions', label: 'Questions', icon: 'help' },
+      { to: '/superadmin/blogs', label: 'Blogs', icon: 'edit' },
     ],
   },
   {
@@ -66,6 +69,9 @@ export default function SuperadminApp() {
         <Route path="students" element={<Students />} />
         <Route path="tests" element={<Tests />} />
         <Route path="questions" element={<Questions />} />
+        <Route path="blogs" element={<Blogs />} />
+        <Route path="blogs/new" element={<BlogEditor />} />
+        <Route path="blogs/:postId" element={<BlogEditor />} />
         <Route path="enquiry" element={<Enquiries />} />
         <Route path="support" element={<Support />} />
         <Route path="support/:ticketId" element={<Ticket />} />

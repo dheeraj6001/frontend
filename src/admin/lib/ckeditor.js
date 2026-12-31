@@ -44,14 +44,14 @@ export async function uploadImage(file, folder) {
   return url
 }
 
-/** CKEditor plugin: images pasted, dropped or picked go to the media library (`folder`, eg. "questions"). */
-export const mediaUploadAdapter = (folder) =>
+/** CKEditor plugin: images pasted, dropped or picked go to the media library (`folder`, eg. "questions"), or through `send(file)`. */
+export const mediaUploadAdapter = (folder, send = uploadImage) =>
   function MediaUploadAdapter(editor) {
     editor.plugins.get('FileRepository').createUploadAdapter = (loader) => ({
       // CKEditor shows a rejected upload's reason (a string) as an "Upload failed" warning.
       upload: () =>
         loader.file
-          .then((file) => uploadImage(file, folder))
+          .then((file) => send(file, folder))
           .then((url) => ({ default: url }))
           .catch((err) => Promise.reject(err?.message || 'Upload failed. Please try again.')),
       abort: () => {},

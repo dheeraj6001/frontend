@@ -126,7 +126,7 @@ function VTabs({ title, level, items, value, onChange, onAdd, onEdit, onDelete, 
               <div key={n._id} className={cx('group flex items-center rounded-lg border-l-[3px] transition', on ? 'border-brand bg-brand-soft' : 'border-transparent hover:bg-page')}>
                 <button type="button" role="tab" aria-selected={on} onClick={() => onChange(n._id)} className={cx('flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm', on ? 'font-semibold text-brand' : 'text-ink')}>
                   <span className="min-w-0 flex-1 truncate" title={n.name}>{n.name}</span>
-                  <span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-brand' : 'text-ink-2')}>{n.children.length}</span>
+                  <span className={cx('shrink-0 text-xs tabular-nums', on ? 'text-brand' : 'text-ink-2')}>{n.children.length}</span>
                   {on && <ChevronRight className="size-3.5 shrink-0" />}
                 </button>
                 <span className="hidden shrink-0 pr-1 group-hover:flex group-focus-within:flex">

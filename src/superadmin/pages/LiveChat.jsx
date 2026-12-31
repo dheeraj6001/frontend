@@ -86,12 +86,12 @@ function Thread({ chatKey, entry }) {
           const sep = i === 0 || d !== day(messages[i - 1].at)
           return (
             <div key={m.key}>
-              {sep && <div className="my-3 text-center text-[11px] font-medium text-slate-400">{d}</div>}
+              {sep && <div className="my-3 text-center text-xs font-medium text-slate-400">{d}</div>}
               <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${mine ? 'rounded-br-md bg-blue-600 text-white' : 'rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200'}`}>
                   {!mine && <p className="mb-0.5 text-xs font-semibold text-slate-500">{m.name}</p>}
                   <p className="break-words whitespace-pre-wrap">{m.text}</p>
-                  <p className={`mt-1 text-right text-[10px] ${mine ? 'text-blue-100' : 'text-slate-400'}`}>{time(m.at)}</p>
+                  <p className={`mt-1 text-right text-xs ${mine ? 'text-blue-100' : 'text-slate-400'}`}>{time(m.at)}</p>
                 </div>
               </div>
             </div>
@@ -165,14 +165,14 @@ export default function LiveChat() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
                       <span className={`truncate text-sm ${c.unread ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>{c.title || 'Chat'}</span>
-                      <span className="shrink-0 text-[11px] text-slate-400">{c.last_at ? ago(new Date(c.last_at)) : ''}</span>
+                      <span className="shrink-0 text-xs text-slate-400">{c.last_at ? ago(new Date(c.last_at)) : ''}</span>
                     </span>
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs text-slate-500">
                         {c.last_sender === 'super' && 'You: '}
                         {c.last_message || (c.kind === 'student' ? c.institute : 'Support')}
                       </span>
-                      {c.unread > 0 && <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
+                      {c.unread > 0 && <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-blue-600 px-1.5 text-xs font-semibold text-white">{c.unread}</span>}
                     </span>
                   </span>
                 </button>

@@ -223,7 +223,7 @@ export default function Books() {
                 <p className="line-clamp-2 min-h-[2.5em] text-sm font-semibold text-slate-900 dark:text-white">{b.title || 'Untitled book'}</p>
                 <p className="truncate text-xs text-slate-500">{b.author || b.category || ''}</p>
                 {b.packages?.length > 0 && (
-                  <p className="mt-auto truncate pt-1 text-[11px] text-slate-400" title={b.packages.join(', ')}>
+                  <p className="mt-auto truncate pt-1 text-xs text-slate-400" title={b.packages.join(', ')}>
                     {b.packages[0]}
                     {b.packages.length > 1 ? ` +${b.packages.length - 1}` : ''}
                   </p>

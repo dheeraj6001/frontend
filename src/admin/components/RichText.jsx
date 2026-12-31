@@ -118,9 +118,9 @@ export default function RichText({ value = '', onChange, placeholder, minRows = 
   const hold = (e) => e.preventDefault()
   const mediaTools = media && (
     <>
-      <button type="button" title="Maths formula" aria-label="Maths formula" onMouseDown={hold} onClick={() => openFormula('Maths')} className={tool}><Sigma className="size-4" />{!compact && <span className="hidden text-[13px] sm:inline">Formula</span>}</button>
-      <button type="button" title="Chemistry" aria-label="Chemistry" onMouseDown={hold} onClick={() => openFormula('Chemistry')} className={tool}><FlaskConical className="size-4" />{!compact && <span className="hidden text-[13px] sm:inline">Chemistry</span>}</button>
-      <button type="button" title="Image or diagram (PNG or JPG, up to 5 MB)" aria-label="Image or diagram" disabled={uploading} onMouseDown={hold} onClick={() => { place.current = currentRange(); picker.current.click() }} className={tool}><ImagePlus className="size-4" />{!compact && <span className="hidden text-[13px] sm:inline">Image</span>}</button>
+      <button type="button" title="Maths formula" aria-label="Maths formula" onMouseDown={hold} onClick={() => openFormula('Maths')} className={tool}><Sigma className="size-4" />{!compact && <span className="hidden text-sm sm:inline">Formula</span>}</button>
+      <button type="button" title="Chemistry" aria-label="Chemistry" onMouseDown={hold} onClick={() => openFormula('Chemistry')} className={tool}><FlaskConical className="size-4" />{!compact && <span className="hidden text-sm sm:inline">Chemistry</span>}</button>
+      <button type="button" title="Image or diagram (PNG or JPG, up to 5 MB)" aria-label="Image or diagram" disabled={uploading} onMouseDown={hold} onClick={() => { place.current = currentRange(); picker.current.click() }} className={tool}><ImagePlus className="size-4" />{!compact && <span className="hidden text-sm sm:inline">Image</span>}</button>
     </>
   )
 
@@ -171,7 +171,7 @@ export default function RichText({ value = '', onChange, placeholder, minRows = 
       {uploading && <p role="status" className="px-3 pb-2 text-xs text-ink-2">Uploading image…</p>}
       {error && <Notice tone="error" className="m-2" onClose={() => setError('')}>{error}</Notice>}
       {pickedImage && (
-        <div role="group" aria-label="Image size" className="flex flex-wrap items-center gap-1 border-t border-line bg-page/60 px-2 py-1.5 text-[13px] text-ink-2">
+        <div role="group" aria-label="Image size" className="flex flex-wrap items-center gap-1 border-t border-line bg-page/60 px-2 py-1.5 text-sm text-ink-2">
           <span className="px-1 font-semibold">Image size</span>
           {IMAGE_SIZES.map(([label, width]) => <button key={label} type="button" onMouseDown={hold} onClick={() => resize(width)} className={tool}>{label}</button>)}
           <button type="button" onMouseDown={hold} onClick={() => { pickedImage.remove(); setImage(null); emit() }} className={cx(tool, 'ml-auto hover:text-red-600')}><Trash2 className="size-3.5" />Remove</button>

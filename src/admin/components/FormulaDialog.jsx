@@ -126,7 +126,7 @@ export default function FormulaDialog({ start, editing, onInsert, onClose }) {
           ))}
         </div>
         <label className="grid gap-1.5">
-          <span className="text-[13px] font-semibold">{KINDS[kind].label}</span>
+          <span className="text-sm font-semibold">{KINDS[kind].label}</span>
           <textarea
             ref={input}
             autoFocus

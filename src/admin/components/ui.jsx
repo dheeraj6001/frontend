@@ -32,7 +32,7 @@ export function PageHeader({ title, subtitle, back, actions, children, preview =
 
 /** Marks pages that show sample data and are not connected to the backend yet. */
 export const PreviewBadge = () => (
-  <span title="Layout only – sample data, not connected to the backend yet" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+  <span title="Layout only – sample data, not connected to the backend yet" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
     Design preview
   </span>
 )
@@ -68,7 +68,7 @@ const btnVariants = {
 }
 
 export function Button({ variant = 'primary', size, icon: Icon, children, className, to, ...rest }) {
-  const cls = cx(btnBase, btnVariants[variant], size === 'sm' && 'h-8 rounded-lg px-3 text-[13px]', className)
+  const cls = cx(btnBase, btnVariants[variant], size === 'sm' && 'h-8 rounded-lg px-3 text-sm', className)
   const inner = (
     <>
       {Icon && <Icon className={size === 'sm' ? 'size-3.5' : 'size-4'} />}
@@ -134,7 +134,7 @@ const avatarColors = ['bg-blue-100 text-blue-700', 'bg-green-100 text-green-700'
 export function Avatar({ name = '?', size = 'md' }) {
   const initials = name.split(' ').filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join('')
   const color = avatarColors[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % avatarColors.length]
-  return <span className={cx('grid shrink-0 place-items-center rounded-full font-bold', color, size === 'lg' ? 'size-16 text-xl' : size === 'sm' ? 'size-7 text-[11px]' : 'size-9 text-xs')}>{initials}</span>
+  return <span className={cx('grid shrink-0 place-items-center rounded-full font-bold', color, size === 'lg' ? 'size-16 text-xl' : size === 'sm' ? 'size-7 text-xs' : 'size-9 text-xs')}>{initials}</span>
 }
 
 export const Person = ({ name, sub }) => (
@@ -156,7 +156,7 @@ export function Field({ label, hint, children, className, required }) {
   return (
     <label className={cx('grid gap-1.5', className)}>
       {label && (
-        <span className="text-[13px] font-semibold text-ink">
+        <span className="text-sm font-semibold text-ink">
           {label}
           {required && <span className="text-red-500"> *</span>}
         </span>
@@ -248,7 +248,7 @@ export function Tabs({ tabs, value, onChange, className }) {
             )}
           >
             {label}
-            {count != null && <span className={cx('rounded-full px-1.5 text-[11px]', value === id ? 'bg-brand-soft' : 'bg-page')}>{count}</span>}
+            {count != null && <span className={cx('rounded-full px-1.5 text-xs', value === id ? 'bg-brand-soft' : 'bg-page')}>{count}</span>}
           </button>
         )
       })}
@@ -323,7 +323,7 @@ export function Table({ columns, rows, selectable, canSelect = () => true, empty
               <dl className={cx('grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm', selectable && 'pl-7')}>
                 {fields.map((c) => (
                   <div key={c.key} className="min-w-0">
-                    <dt className="text-[11px] font-semibold tracking-wide text-ink-2 uppercase">{c.label}</dt>
+                    <dt className="text-xs font-semibold tracking-wide text-ink-2 uppercase">{c.label}</dt>
                     <dd className="mt-0.5 break-words">{cell(c, r) ?? '—'}</dd>
                   </div>
                 ))}

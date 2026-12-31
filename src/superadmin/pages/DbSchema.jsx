@@ -119,7 +119,7 @@ function FieldRow({ f, sampled, note, onJump }) {
   const kinds = Object.entries(f.types)
   return (
     <tr className="align-top hover:bg-slate-50/70">
-      <td className="px-4 py-2 font-mono text-[13px] whitespace-nowrap text-slate-800">
+      <td className="px-4 py-2 font-mono text-sm whitespace-nowrap text-slate-800">
         <span style={{ paddingLeft: `${depth * 16}px` }} title={f.path}>
           {depth > 0 && <span className="mr-1 text-slate-300">└</span>}
           {leaf}
@@ -138,14 +138,14 @@ function FieldRow({ f, sampled, note, onJump }) {
           <span className="w-9 text-right text-xs text-slate-500 tabular-nums">{pct}%</span>
         </div>
       </td>
-      <td className="px-4 py-2 text-[13px] whitespace-nowrap">
+      <td className="px-4 py-2 text-sm whitespace-nowrap">
         {f.ref && (
           <span title={`${Math.round(f.ref.match * 100)}% of sampled values are _ids there`}>
             → <RefLink name={f.ref.collection} onJump={onJump} />
           </span>
         )}
       </td>
-      <td className="min-w-64 px-4 py-2 text-[13px] text-slate-600">{note}</td>
+      <td className="min-w-64 px-4 py-2 text-sm text-slate-600">{note}</td>
     </tr>
   )
 }
@@ -324,12 +324,12 @@ export default function DbSchema() {
       </PageHeader>
 
       <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm text-slate-700">
-        <b>How to read this.</b> MongoDB keeps no fixed schema, so fields are read from sampled documents. <code className="text-[13px]">a.b</code> is a
-        field inside an object, <code className="text-[13px]">a[]</code> the items of an array. <b>Present</b> is how often a field is there.{' '}
-        <b>Points to</b> means the field holds another collection&apos;s <code className="text-[13px]">_id</code>, checked against the data.{' '}
-        <code className="text-[13px]">created_by</code> is almost always the owning institute. Descriptions live in{' '}
-        <code className="text-[13px]">apibackend/docs/database_descriptions.json</code>; the full document is{' '}
-        <code className="text-[13px]">apibackend/docs/DATABASE.md</code>.
+        <b>How to read this.</b> MongoDB keeps no fixed schema, so fields are read from sampled documents. <code className="text-sm">a.b</code> is a
+        field inside an object, <code className="text-sm">a[]</code> the items of an array. <b>Present</b> is how often a field is there.{' '}
+        <b>Points to</b> means the field holds another collection&apos;s <code className="text-sm">_id</code>, checked against the data.{' '}
+        <code className="text-sm">created_by</code> is almost always the owning institute. Descriptions live in{' '}
+        <code className="text-sm">apibackend/docs/database_descriptions.json</code>; the full document is{' '}
+        <code className="text-sm">apibackend/docs/DATABASE.md</code>.
       </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">

@@ -66,7 +66,7 @@ function Thread({ thread, entry, onBack }) {
             <div key={m.k} className={cx('flex', me && 'justify-end')}>
               <div className={cx('max-w-[75%] rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line', me ? 'rounded-br-sm bg-brand text-white' : 'rounded-bl-sm bg-page')}>
                 {m.text}
-                <div className={cx('mt-0.5 text-[10px]', me ? 'text-white/70' : 'text-ink-2')}>{me ? 'You' : m.name || LABEL[m.sender] || ''} · {when(m.at)}</div>
+                <div className={cx('mt-0.5 text-xs', me ? 'text-white/70' : 'text-ink-2')}>{me ? 'You' : m.name || LABEL[m.sender] || ''} · {when(m.at)}</div>
               </div>
             </div>
           )
@@ -104,10 +104,10 @@ export default function ChatPage() {
                   <button type="button" onClick={() => setOpen(r.id)} className={cx('flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-page', open === r.id && 'bg-brand-soft/50')}>
                     <Avatar name={r.title || 'Student'} />
                     <span className="grid min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2"><b className="truncate text-sm">{r.title || 'Student'}</b><span className="shrink-0 text-[11px] text-ink-2">{when(r.last_at)}</span></span>
+                      <span className="flex items-baseline justify-between gap-2"><b className="truncate text-sm">{r.title || 'Student'}</b><span className="shrink-0 text-xs text-ink-2">{when(r.last_at)}</span></span>
                       <span className="truncate text-xs text-ink-2">{r.last_message ? `${r.last_sender === 'admin' ? 'You: ' : ''}${r.last_message}` : r.kind === 'support' ? 'Ask psofts support anything' : 'No messages yet'}</span>
                     </span>
-                    {r.unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-white">{r.unread}</span>}
+                    {r.unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-bold text-white">{r.unread}</span>}
                   </button>
                 </li>
               ))}

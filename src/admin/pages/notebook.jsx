@@ -383,12 +383,12 @@ function Notebook({ initial }) {
                   <span className={cx('block truncate text-sm font-semibold', p.id === pageId && 'text-brand')}>{titleOf(p)}</span>
                   <span className="block truncate text-xs text-ink-2">{plainText(p.content) || 'No text yet'}</span>
                   {p.section && (
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-2">
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-2">
                       <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: p.section.color }} />
                       <span className="truncate" title={pathOf(p.section.id)}>{pathOf(p.section.id)}</span>
                     </span>
                   )}
-                  <span className="mt-0.5 block truncate text-[11px] text-ink-2">{fmtDateTime(new Date(p.updatedAt))}</span>
+                  <span className="mt-0.5 block truncate text-xs text-ink-2">{fmtDateTime(new Date(p.updatedAt))}</span>
                 </button>
               </li>
             ))}

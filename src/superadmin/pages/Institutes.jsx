@@ -3,6 +3,7 @@ import { useListState } from '../useListState'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { institutes as api } from '../api'
+import InstituteApi, { CopyButton } from '../InstituteApi'
 import Drawer, { DL, Section } from '../../components/Drawer'
 import { SearchInput, StatButton } from '../../components/Filters'
 import Icon from '../../components/Icon'
@@ -204,7 +205,7 @@ function InstituteForm({ initial, editing, meta, onSaved, onCancel }) {
   )
 }
 
-function Overview({ data, onEdit }) {
+function Overview({ data, onEdit, onApi }) {
   const [o, setO] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -259,6 +260,8 @@ function Overview({ data, onEdit }) {
           ['Last active', o.last_active_at ? ago(o.last_active_at) : 'No activity recorded yet'],
         ]}
       />
+      <Section>Website API</Section>
+      <InstituteApi institute={data._id} onChange={onApi} />
       <Section>Module use · last 30 days</Section>
       {on.length ? (
         <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
@@ -326,6 +329,17 @@ export default function Institutes() {
       L.setRows((rows) => rows.map((x) => (x._id === r._id ? { ...x, status: active ? 1 : 0 } : x)))
       toast(active ? 'Institute activated' : 'Institute deactivated')
       loadStats()
+    } catch (e) {
+      toast(e.message, 'bad')
+    }
+  }
+
+  const showApi = (id, state) => L.setRows((rows) => rows.map((x) => (x._id === id ? { ...x, api: state } : x)))
+
+  async function setApi(r, on) {
+    try {
+      showApi(r._id, await api.setApi(r._id, on))
+      toast(on ? 'API switched on' : 'API switched off')
     } catch (e) {
       toast(e.message, 'bad')
     }
@@ -405,16 +419,16 @@ export default function Institutes() {
           <table className="w-full text-sm">
             <thead>
               <tr>
-                {['Institute', 'Modules', 'Students', 'Tests', 'Questions', 'Attempts', 'Last active', 'Status', ''].map((h) => <th key={h} className="th">{h}</th>)}
+                {['Institute', 'Modules', 'Students', 'Tests', 'Questions', 'Attempts', 'Last active', 'API', 'Status', ''].map((h) => <th key={h} className="th">{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {list.loading ? (
-                [0, 1, 2, 3].map((i) => <tr key={i}><td colSpan={9} className="td"><div className="h-5 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>)
+                [0, 1, 2, 3].map((i) => <tr key={i}><td colSpan={10} className="td"><div className="h-5 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>)
               ) : list.error ? (
-                <tr><td colSpan={9} className="td text-center text-red-600">{list.error}</td></tr>
+                <tr><td colSpan={10} className="td text-center text-red-600">{list.error}</td></tr>
               ) : list.rows.length === 0 ? (
-                <tr><td colSpan={9} className="td py-10 text-center text-slate-500">{filtered ? 'No institutes match these filters.' : 'No institutes yet. Add the first one.'}</td></tr>
+                <tr><td colSpan={10} className="td py-10 text-center text-slate-500">{filtered ? 'No institutes match these filters.' : 'No institutes yet. Add the first one.'}</td></tr>
               ) : (
                 list.rows.map((r) => {
                   const href = siteHref(r.site_url)
@@ -437,6 +451,15 @@ export default function Institutes() {
                       <td className="td"><button onClick={(e) => { e.stopPropagation(); openPanel(r._id, 'edit') }} title="Manage modules">{modChip(r)}</button></td>
                       {['total_students', 'total_tests', 'total_questions', 'total_attempts'].map((f) => <td key={f} className={`td tabular-nums ${r[f] ? '' : 'text-slate-300 dark:text-slate-600'}`}>{fmtNum(r[f])}</td>)}
                       <td className="td text-slate-500">{r.last_active_at ? ago(r.last_active_at) : 'No activity yet'}</td>
+                      <td className="td" onClick={(e) => e.stopPropagation()}>
+                        <Switch checked={!!r.api?.enabled} onChange={(v) => setApi(r, v)} label={`API for ${nameOf(r)}`} />
+                        {r.api?.key && (
+                          <div className="mt-1 flex items-center gap-1">
+                            <code className="w-52 text-xs break-all whitespace-normal text-slate-600">{r.api.key}</code>
+                            <CopyButton text={r.api.key} />
+                          </div>
+                        )}
+                      </td>
                       <td className="td" onClick={(e) => e.stopPropagation()}>
                         <Switch checked={isActive(r)} onChange={(v) => (v ? setStatus(r, true) : setDeactivating(r))} label="Active" onLabel="Active" offLabel="Inactive" />
                       </td>
@@ -472,7 +495,7 @@ export default function Institutes() {
             ))}
           </div>
         )}
-        {panel?.mode === 'overview' && <Overview data={panel.data} onEdit={() => setPanel({ ...panel, mode: 'edit' })} />}
+        {panel?.mode === 'overview' && <Overview data={panel.data} onApi={(state) => showApi(panel.data._id, state)} onEdit={() => setPanel({ ...panel, mode: 'edit' })} />}
         {(panel?.mode === 'edit' || panel?.mode === 'new') && (
           <InstituteForm
             key={panel.data._id || 'new'}

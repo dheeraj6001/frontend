@@ -70,7 +70,7 @@ export default function News() {
                       <Icon name="megaphone" className="size-10" />
                     </div>
                   )}
-                  <span className="absolute top-3 left-3 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-700 uppercase shadow-sm">
+                  <span className="absolute top-3 left-3 rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-indigo-700 uppercase shadow-sm">
                     {p.category || 'General'}
                   </span>
                 </div>

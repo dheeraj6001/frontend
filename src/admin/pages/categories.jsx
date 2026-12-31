@@ -462,7 +462,7 @@ export function CategoriesPage() {
               >
                 <span className={cx('grid size-9 shrink-0 place-items-center rounded-xl', t.tone)}><t.icon className="size-[18px]" /></span>
                 <span className="min-w-0 lg:flex lg:flex-1 lg:items-center lg:gap-2">
-                  <span className={cx('block truncate text-[13px] lg:flex-1 lg:text-sm font-semibold', on && 'text-brand')}>{t.label}</span>
+                  <span className={cx('block truncate text-sm lg:flex-1 lg:text-sm font-semibold', on && 'text-brand')}>{t.label}</span>
                   <span className={cx('block text-xs tabular-nums lg:pr-1.5 lg:font-semibold', on ? 'text-ink-2 lg:text-brand' : 'text-ink-2')}>{countOf(t) ?? '–'}</span>
                 </span>
               </button>

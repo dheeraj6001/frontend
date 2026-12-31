@@ -49,8 +49,8 @@ function StatCard({ stat, state }) {
         <Icon name={stat.icon} size={22} />
       </div>
       <div>
-        <div className="text-[13px] font-semibold text-ink-2">{stat.label}</div>
-        <div className="flex min-h-[34px] items-center text-[22px] font-extrabold tracking-tight tabular-nums sm:text-[26px]">
+        <div className="text-sm font-semibold text-ink-2">{stat.label}</div>
+        <div className="flex min-h-[34px] items-center text-xl font-extrabold tracking-tight tabular-nums sm:text-2xl">
           {value}
         </div>
         {note && <div className="text-xs text-ink-2">{note}</div>}
@@ -63,8 +63,8 @@ function Panel({ title, hint, children }) {
   return (
     <div className="rounded-2xl border border-line bg-white shadow-sm shadow-ink/5 min-w-0 p-[22px]">
       <div className="mb-3.5 flex items-baseline justify-between">
-        <h2 className="text-[17px] font-bold">{title}</h2>
-        <span className="text-[13px] text-ink-2">{hint}</span>
+        <h2 className="text-base font-bold">{title}</h2>
+        <span className="text-sm text-ink-2">{hint}</span>
       </div>
       {children}
     </div>
@@ -120,7 +120,7 @@ function RecentEnquiries({ state }) {
           <div className="grid min-w-0 gap-0.5">
             <strong className="text-sm">{e.name || 'Unknown'}</strong>
             <small className="text-xs text-ink-2">{[e.mobile, e.email].filter(Boolean).join(' · ') || '—'}</small>
-            {(e.subject || e.message) && <p className="truncate text-[13px] text-ink-2">{e.subject || e.message}</p>}
+            {(e.subject || e.message) && <p className="truncate text-sm text-ink-2">{e.subject || e.message}</p>}
           </div>
         </li>
       ))}
@@ -171,8 +171,8 @@ export default function DashboardPage() {
       <section className="bg-linear-135 from-brand-light via-brand to-brand-dark relative flex flex-col items-start justify-between gap-4 overflow-hidden rounded-[22px] p-[22px] text-white shadow-xl shadow-brand/25 sm:flex-row sm:p-7">
         <div className="pointer-events-none absolute -right-14 -bottom-36 size-[260px] rounded-full border-40 border-accent/20" />
         <div className="relative">
-          <span className="text-[15px] text-white/85">{greeting()},</span>
-          <h1 className="mt-0.5 mb-1.5 text-2xl font-extrabold tracking-tight sm:text-[30px]">{user?.name || 'Admin'}</h1>
+          <span className="text-base text-white/85">{greeting()},</span>
+          <h1 className="mt-0.5 mb-1.5 text-2xl font-extrabold tracking-tight">{user?.name || 'Admin'}</h1>
           <p className="text-white/90">
             Here’s what’s happening at <b className="text-accent">{title}</b> today.
           </p>

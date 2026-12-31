@@ -69,7 +69,7 @@ function Trend({ title, series }) {
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] text-slate-400">
+      <div className="mt-1.5 flex justify-between text-xs text-slate-400">
         <span>{shortDay(series[0]?.week)}</span>
         <span>{shortDay(mid?.week)}</span>
         <span>{shortDay(series.at(-1)?.week)}</span>

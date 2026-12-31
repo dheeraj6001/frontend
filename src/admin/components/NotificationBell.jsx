@@ -74,7 +74,7 @@ export default function NotificationBell() {
     <div className="relative" ref={box}>
       <button type="button" onClick={() => setOpen(!open)} aria-label={unread ? `${unread} new notifications` : 'Notifications'} aria-expanded={open} className="relative grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-page hover:text-ink">
         <Bell className="size-5" />
-        {unread > 0 && <span className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
       </button>
       {open && (
         <div className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
@@ -90,7 +90,7 @@ export default function NotificationBell() {
             ) : (
               rows.map((n) => (
                 <button key={n._id} type="button" onClick={() => openRow(n)} className={cx('grid w-full gap-0.5 border-b border-line px-4 py-3 text-left last:border-0 hover:bg-page', !n.read && 'bg-brand-soft/40')}>
-                  <span className="flex items-baseline justify-between gap-2 text-sm"><b className="truncate">{n.title}</b><span className="shrink-0 text-[11px] text-ink-2">{ago(n.created_at)}</span></span>
+                  <span className="flex items-baseline justify-between gap-2 text-sm"><b className="truncate">{n.title}</b><span className="shrink-0 text-xs text-ink-2">{ago(n.created_at)}</span></span>
                   {n.text && <span className="line-clamp-2 text-xs text-ink-2">{n.text}</span>}
                 </button>
               ))

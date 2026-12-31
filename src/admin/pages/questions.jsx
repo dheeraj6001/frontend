@@ -38,12 +38,11 @@ import {
 } from '../components/ui'
 import { idOf, plainText, plural, withIds } from '../lib/format'
 import { useDebounced, usePage, useSelection } from '../lib/hooks'
-import { cap, contentOf, contentsOf, correctIndexes, DIFF_TONE, DIFFICULTIES, langLabel, LANGS, marksOf, Q_TYPES, subjectRows, TYPE_TONE, typeOf } from '../lib/questions'
+import { cap, contentOf, contentsOf, correctIndexes, DIFFICULTIES, langLabel, LANGS, marksOf, Q_TYPES, subjectRows, TYPE_TONE, typeOf } from '../lib/questions'
 
 const QAPI = '/api/admin/questions/'
 const PAGE_SIZE = 20
 
-const DifficultyBadge = ({ value }) => (value ? <Badge tone={DIFF_TONE[String(value).toLowerCase()] || 'gray'}>{cap(String(value).toLowerCase())}</Badge> : null)
 const useSubjects = () => subjectRows(useApi('/api/admin/tests/getsubjects').stale)
 /** Topics (Library → Categories → Topics); GET /misc/topics/ answers a bare list of {_id, topic}. */
 const useTopics = () => {
@@ -134,6 +133,55 @@ function OverviewModal({ onClose }) {
   )
 }
 
+/** One question of the list. `number`: its place in the whole list. */
+function QuestionRow({ q, number, subject, mine, showOptions, selected, onSelect, onDuplicate, onDelete }) {
+  const c = contentOf(q)
+  const [pos, neg] = marksOf(q)
+  const correct = correctIndexes(q)
+  const langs = Object.keys(q.questionData || {})
+  // Four short options fit on one line; pictures and long text need the room.
+  const short = c.options.every((o) => !/<img|<table/i.test(o || '') && plainText(o).length <= 16)
+  const facts = [subject, typeOf(q).label, q.difficulty && cap(String(q.difficulty).toLowerCase()), `+${pos} / −${neg}`, langs.length > 1 && langs.map(langLabel).join(' + ')].filter(Boolean)
+  return (
+    <li className={cx('flex gap-3 px-4 py-4 transition sm:px-5', selected ? 'bg-brand-soft/50' : 'hover:bg-page/50')}>
+      <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} className="mt-0.5 size-4 shrink-0 cursor-pointer accent-brand" aria-label={`Select question ${number}`} />
+      <span className="hidden w-8 shrink-0 text-right text-sm text-ink-2 tabular-nums sm:block">{number}.</span>
+      <div className="min-w-0 flex-1">
+        {c.passage && <p className="mb-1.5 line-clamp-2 border-l-2 border-line pl-3 text-xs text-ink-2">{plainText(c.passage)}</p>}
+        <Html html={c.question} className="text-sm font-semibold" />
+        {showOptions && c.options.length > 0 && (
+          <ol className={cx('mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2', short && 'xl:grid-cols-4')}>
+            {c.options.map((o, j) => {
+              const right = correct.includes(j)
+              return (
+                <li key={j} className={cx('flex min-w-0 items-start gap-1.5', right && 'font-semibold text-green-700')}>
+                  <span className={cx('shrink-0', !right && 'text-ink-2')}>{String.fromCharCode(65 + j)}.</span>
+                  <Html as="span" html={o} className="min-w-0 [&_p]:inline" />
+                  {right && <><Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="sr-only">Correct answer</span></>}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+        {showOptions && q.answer?.value != null && <p className="mt-2 text-sm font-semibold text-green-700">Answer: {String(q.answer.value)}</p>}
+        <div className={cx('mt-2.5 flex min-h-9 items-center justify-between gap-3 rounded-lg py-0.5 pr-1 pl-3', selected ? 'bg-white' : 'bg-brand-soft/70')}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+            <span>{facts.join(' · ')}</span>
+            {mine && q.approved === false && <Badge tone="amber" dot>Unapproved</Badge>}
+          </div>
+          {mine && (
+            <div className="flex shrink-0">
+              <Link to={`/admin/questions/${q.id}/edit`} aria-label={`Edit question ${number}`} title="Edit" className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-white hover:text-brand"><Pencil className="size-4" /></Link>
+              <IconButton icon={Copy} label="Duplicate" onClick={onDuplicate} />
+              <IconButton icon={Trash2} label="Delete" tone="danger" onClick={onDelete} />
+            </div>
+          )}
+        </div>
+      </div>
+    </li>
+  )
+}
+
 export function QuestionsPage() {
   const navigate = useNavigate()
   const [source, setSource] = useState('My questions')
@@ -163,6 +211,13 @@ export function QuestionsPage() {
   const shown = res.data ?? res.stale
   const rows = withIds(shown?.results)
   const total = shown?.total ?? 0
+  const firstNumber = ((shown?.page ?? page) - 1) * PAGE_SIZE + 1
+  const filtered = !!(text || subjectId || qType || difficulty || topicId || approval)
+  const picked = [subjectId, qType, difficulty, topicId, approval].filter(Boolean).length
+  const [filtersOpen, setFiltersOpen] = useState(false) // small screens only
+  const resetFilters = () => { setText(''); setSubjectId(''); setQType(''); setDifficulty(''); setTopicId(''); setApproval('') }
+  const pageOn = rows.length > 0 && rows.every((r) => selected.includes(r.id))
+  const pageSome = !pageOn && rows.some((r) => selected.includes(r.id))
 
   async function setApproved(approved) {
     try {
@@ -203,101 +258,92 @@ export function QuestionsPage() {
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Segmented options={['My questions', 'QBank']} value={source} onChange={(v) => { setSource(v); setSubjectId('') }} />
-        <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-brand" checked={showOptions} onChange={(e) => setShowOptions(e.target.checked)} /> Show options
-        </label>
-      </div>
       {!mine && sharedInfo && !sharedInfo.available && <Notice tone="info" className="mb-4">The shared QBank isn't available for your institute yet.</Notice>}
       <PageNotice notice={notice} onClose={() => setNotice(null)} />
       <LoadError res={res} what="questions" />
-      <Toolbar>
-        <SearchInput placeholder="Search question text" value={text} onChange={(e) => setText(e.target.value)} />
-        <Select className="sm:w-44" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} options={[{ value: '', label: 'All subjects' }, ...subjects.map((s) => ({ value: s.id, label: s.title }))]} />
-        <Select className="sm:w-40" value={qType} onChange={(e) => setQType(e.target.value)} options={[{ value: '', label: 'All types' }, ...Q_TYPES.map((t) => ({ value: t.value, label: t.label }))]} />
-        <Select className="sm:w-36" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} options={[{ value: '', label: 'Any difficulty' }, ...DIFFICULTIES.map((d) => ({ value: d, label: cap(d) }))]} />
-        {topics.length > 0 && <Select className="sm:w-40" value={topicId} onChange={(e) => setTopicId(e.target.value)} options={[{ value: '', label: 'All topics' }, ...topics.map((t) => ({ value: t.id, label: t.title }))]} />}
-        {mine && <Select className="sm:w-40" value={approval} onChange={(e) => setApproval(e.target.value)} options={[{ value: '', label: 'Approved or not' }, { value: 'approved', label: 'Approved' }, { value: 'unapproved', label: 'Unapproved' }]} />}
-      </Toolbar>
 
-      {selected.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-soft/60 px-3 py-2 text-sm">
-          <b className="text-brand">{selected.length} selected</b>
-          <Button size="sm" onClick={() => setModal('toTest')}>Add to a test</Button>
-          {mine && (
-            <>
-              <Button size="sm" variant="secondary" icon={CircleCheck} onClick={() => setApproved(true)}>Approve</Button>
-              <Button size="sm" variant="secondary" icon={CircleX} onClick={() => setApproved(false)}>Unapprove</Button>
-              <Button size="sm" variant="danger" icon={Trash2} onClick={() => setModal({ del: selected })}>Delete</Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear</Button>
-        </div>
-      )}
-
-      {!shown && res.loading ? (
-        <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading questions…</div></Card>
-      ) : rows.length === 0 ? (
-        <EmptyState icon={FileStack} title="No questions found" text={mine ? 'Add a question, import a file, or use the AI generator.' : 'Nothing in the QBank matches these filters.'} action={mine && <Button icon={Plus} to="/admin/questions/new">Add question</Button>} />
-      ) : (
-        <>
-          <div className="mb-2 flex items-center gap-2 px-1 text-sm text-ink-2">
-            <input
-              type="checkbox"
-              className="size-4 accent-brand"
-              aria-label="Select all on this page"
-              checked={rows.every((r) => selected.includes(r.id))}
-              onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...rows.map((r) => r.id)])] : selected.filter((id) => !rows.some((r) => r.id === id)))}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-5">
+        <aside aria-label="Find questions" className="rounded-2xl border border-line bg-white shadow-sm shadow-ink/5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          <Tabs className="mx-0! px-2!" tabs={['My questions', 'QBank']} value={source} onChange={(v) => { setSource(v); setSubjectId(''); setTopicId(''); setApproval('') }} />
+          <div className="grid gap-3 p-4">
+            <SearchInput className="sm:max-w-none!" placeholder="Search question text" value={text} onChange={(e) => setText(e.target.value)} />
+            <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className="flex items-center justify-between text-sm font-semibold lg:hidden">
+              {picked ? `Filters (${picked})` : 'Filters'} <ChevronDown className={cx('size-4 text-ink-2 transition-transform', filtersOpen && 'rotate-180')} />
+            </button>
+            <div className={cx('gap-3 sm:grid-cols-2 lg:grid lg:grid-cols-1', filtersOpen ? 'grid' : 'hidden')}>
+              <Field label="Subject"><Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} options={[{ value: '', label: 'All subjects' }, ...subjects.map((s) => ({ value: s.id, label: s.title }))]} /></Field>
+              {mine && topics.length > 0 && <Field label="Topic"><Select value={topicId} onChange={(e) => setTopicId(e.target.value)} options={[{ value: '', label: 'All topics' }, ...topics.map((t) => ({ value: t.id, label: t.title }))]} /></Field>}
+              <Field label="Type"><Select value={qType} onChange={(e) => setQType(e.target.value)} options={[{ value: '', label: 'All types' }, ...Q_TYPES.map((t) => ({ value: t.value, label: t.label }))]} /></Field>
+              <Field label="Difficulty"><Select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} options={[{ value: '', label: 'Any difficulty' }, ...DIFFICULTIES.map((d) => ({ value: d, label: cap(d) }))]} /></Field>
+              {mine && <Field label="Status"><Select value={approval} onChange={(e) => setApproval(e.target.value)} options={[{ value: '', label: 'Any status' }, { value: 'approved', label: 'Approved' }, { value: 'unapproved', label: 'Unapproved' }]} /></Field>}
+            </div>
+            {filtered && <Button variant="secondary" onClick={resetFilters}>Clear filters</Button>}
+          </div>
+        </aside>
+        <div className="min-w-0">
+          {!shown ? (
+            res.loading && <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading questions…</div></Card>
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={FileStack}
+              title={filtered ? 'No questions match these filters' : 'No questions yet'}
+              text={filtered ? 'Try another search, or clear the filters.' : mine ? 'Add a question, import a file, or use the AI generator.' : 'The QBank has no questions yet.'}
+              action={filtered ? <Button variant="secondary" onClick={resetFilters}>Clear filters</Button> : mine && <Button icon={Plus} to="/admin/questions/new">Add question</Button>}
             />
-            Select page · {plural(total, 'question')}
-          </div>
-          <div className={cx('grid gap-3', res.loading && 'opacity-60')}>
-            {rows.map((q) => {
-              const c = contentOf(q)
-              const t = typeOf(q)
-              const [pos, neg] = marksOf(q)
-              const correct = correctIndexes(q)
-              const on = selected.includes(q.id)
-              return (
-                <Card key={q.id} className={cx('flex gap-3', on && 'border-brand/40 ring-2 ring-brand/10')}>
-                  <input type="checkbox" checked={on} onChange={(e) => setSelected(e.target.checked ? [...selected, q.id] : selected.filter((x) => x !== q.id))} className="mt-1 size-4 shrink-0 accent-brand" aria-label="Select" />
-                  <div className="min-w-0 flex-1">
-                    {c.passage && <div className="mb-2 line-clamp-2 rounded-lg bg-page px-3 py-2 text-xs text-ink-2">{plainText(c.passage)}</div>}
-                    <Html html={c.question} className="text-sm font-medium" />
-                    {showOptions && c.options.length > 0 && (
-                      <div className="mt-2 grid gap-1.5 text-sm sm:grid-cols-2">
-                        {c.options.map((o, j) => (
-                          <div key={j} className={cx('rounded-lg border px-3 py-1.5', correct.includes(j) ? 'border-green-300 bg-green-50 text-green-800' : 'border-line')}>
-                            <b className="mr-1">{String.fromCharCode(65 + j)}.</b><Html as="span" html={o} className="[&_p]:inline" />
-                          </div>
-                        ))}
-                      </div>
+          ) : (
+            <section aria-label="Questions" className="rounded-2xl border border-line bg-white shadow-sm shadow-ink/5">
+              {/* stays under the top bar while scrolling, so the actions are at hand wherever a question is ticked */}
+              <div className={cx('sticky top-16 z-10 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 rounded-t-2xl border-b border-line px-4 py-2.5 text-sm sm:px-5', selected.length ? 'bg-brand-soft' : 'bg-white')}>
+                <label className="inline-flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-brand"
+                    aria-label="Select all on this page"
+                    checked={pageOn}
+                    ref={(el) => { if (el) el.indeterminate = pageSome }}
+                    onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...rows.map((r) => r.id)])] : selected.filter((id) => !rows.some((r) => r.id === id)))}
+                  />
+                  <b className="tabular-nums">{selected.length ? `${selected.length} selected` : plural(total, 'question')}</b>
+                </label>
+                {selected.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" onClick={() => setModal('toTest')}>Add to a test</Button>
+                    {mine && (
+                      <>
+                        <Button size="sm" variant="secondary" icon={CircleCheck} onClick={() => setApproved(true)}>Approve</Button>
+                        <Button size="sm" variant="secondary" icon={CircleX} onClick={() => setApproved(false)}>Unapprove</Button>
+                        <Button size="sm" variant="danger" icon={Trash2} onClick={() => setModal({ del: selected })}>Delete</Button>
+                      </>
                     )}
-                    {showOptions && q.answer?.value != null && <div className="mt-2 text-sm"><b>Answer:</b> {String(q.answer.value)}</div>}
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      <Badge tone={TYPE_TONE[t.doc]}>{t.label}</Badge>
-                      {q.subject_id && <Badge>{subjectName[idOf(q.subject_id)] || 'Subject'}</Badge>}
-                      <DifficultyBadge value={q.difficulty} />
-                      {Object.keys(q.questionData || {}).length > 1 && <Badge>{Object.keys(q.questionData).map(langLabel).join(' + ')}</Badge>}
-                      <Badge>+{pos} / −{neg}</Badge>
-                      {mine && (q.approved === false ? <Badge tone="amber" dot>Unapproved</Badge> : <Badge tone="green" dot>Approved</Badge>)}
-                    </div>
+                    <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear</Button>
                   </div>
-                  {mine && (
-                    <div className="flex shrink-0 flex-col sm:flex-row">
-                      <IconButton icon={Copy} label="Duplicate" onClick={() => duplicate(q)} />
-                      <Link to={`/admin/questions/${q.id}/edit`} aria-label="Edit" title="Edit" className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-brand-soft hover:text-brand"><Pencil className="size-4" /></Link>
-                      <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setModal({ del: [q.id] })} />
-                    </div>
-                  )}
-                </Card>
-              )
-            })}
-          </div>
-          {total > PAGE_SIZE && <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} /></div>}
-        </>
-      )}
+                ) : (
+                  <label className="ml-auto inline-flex cursor-pointer items-center gap-2">
+                    <input type="checkbox" className="size-4 accent-brand" checked={showOptions} onChange={(e) => setShowOptions(e.target.checked)} /> Show answers
+                  </label>
+                )}
+              </div>
+              <ul className={cx('divide-y divide-line', res.loading && 'opacity-60')}>
+                {rows.map((q, i) => (
+                  <QuestionRow
+                    key={q.id}
+                    q={q}
+                    number={firstNumber + i}
+                    subject={subjectName[idOf(q.subject_id)]}
+                    mine={mine}
+                    showOptions={showOptions}
+                    selected={selected.includes(q.id)}
+                    onSelect={(on) => setSelected(on ? [...selected, q.id] : selected.filter((x) => x !== q.id))}
+                    onDuplicate={() => duplicate(q)}
+                    onDelete={() => setModal({ del: [q.id] })}
+                  />
+                ))}
+              </ul>
+              {total > PAGE_SIZE && <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />}
+            </section>
+          )}
+        </div>
+      </div>
 
       {modal === 'overview' && <OverviewModal onClose={() => setModal(null)} />}
       {modal === 'toTest' && (
@@ -378,7 +424,7 @@ const TIGHT = 'p-3.5! [&>div:first-child]:mb-2!'
 function ChoiceGroup({ label, options, value, onChange, className }) {
   return (
     <div role="group" aria-label={label} className="grid content-start gap-1.5">
-      <span className="text-[13px] font-semibold text-ink">{label}</span>
+      <span className="text-sm font-semibold text-ink">{label}</span>
       <div className={cx('grid gap-2', className)}>
         {options.map((o) => (
           <button
@@ -387,7 +433,7 @@ function ChoiceGroup({ label, options, value, onChange, className }) {
             aria-pressed={value === o.value}
             onClick={() => onChange(o.value)}
             className={cx(
-              'flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2 text-[13px] font-semibold whitespace-nowrap transition',
+              'flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-semibold whitespace-nowrap transition',
               value === o.value ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink',
             )}
           >
@@ -416,7 +462,7 @@ function LanguageBar({ content, lang, isChoice, onPick, onAdd, onRemove }) {
         const on = code === lang
         const done = !missingIn(content[code], isChoice)
         return (
-          <span key={code} className={cx('inline-flex h-9 items-center rounded-lg border text-[13px] font-semibold', on ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-white text-ink-2')}>
+          <span key={code} className={cx('inline-flex h-9 items-center rounded-lg border text-sm font-semibold', on ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-white text-ink-2')}>
             <button type="button" aria-pressed={on} onClick={() => onPick(code)} title={done ? 'Complete' : 'Not complete yet'} className={cx('flex h-full items-center gap-1.5 pl-3', codes.length > 1 ? 'pr-1' : 'pr-3')}>
               <span className={cx('size-2 shrink-0 rounded-full', done ? 'bg-green-500' : 'bg-amber-500')} />
               {langLabel(code)}
@@ -429,7 +475,7 @@ function LanguageBar({ content, lang, isChoice, onPick, onAdd, onRemove }) {
         )
       })}
       {LANGS.filter((l) => !content[l.value]).map((l) => (
-        <button key={l.value} type="button" onClick={() => onAdd(l.value)} aria-label={`Add ${l.label}`} className="inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-line px-3 text-[13px] font-semibold text-ink-2 hover:border-brand/40 hover:text-brand"><Plus className="size-3.5" />{l.label}</button>
+        <button key={l.value} type="button" onClick={() => onAdd(l.value)} aria-label={`Add ${l.label}`} className="inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-line px-3 text-sm font-semibold text-ink-2 hover:border-brand/40 hover:text-brand"><Plus className="size-3.5" />{l.label}</button>
       ))}
     </div>
   )
@@ -441,7 +487,7 @@ function StudentPreview({ form: f, passage, isChoice }) {
   if (!hasContent(f.question)) return <Card><p className="py-10 text-center text-sm text-ink-2">Write the question first, then preview it here.</p></Card>
   return (
     <Card>
-      <div className="grid gap-4 text-[15px] [&_img]:max-h-none!">
+      <div className="grid gap-4 text-base [&_img]:max-h-none!">
         {hasContent(passage) && <Html html={passage} className="rounded-xl bg-page p-4 text-sm leading-relaxed" />}
         {f.instruction && <i className="text-sm text-ink-2">{f.instruction}</i>}
         <Html html={f.question} className="font-medium" />
@@ -625,7 +671,7 @@ export function QuestionEditorPage({ mode = 'new' }) {
   return (
     // Darker text than the rest of the panel: this page is read and typed in for long stretches.
     // `wide-page` lets it use the full width of the window (AdminLayout).
-    <div className="wide-page text-ink [&>div:first-child]:mb-3! [--color-ink-2:#3f465a] [--color-ink:#0b1020]">
+    <div className="wide-page text-ink [&>div:first-child]:mb-3! [--text-color-ink-2:#404040]">
       <PageHeader
         preview={false}
         title={editing ? 'Edit question' : 'Add question'}
@@ -682,7 +728,7 @@ export function QuestionEditorPage({ mode = 'new' }) {
                 {extrasOpen && (
                   <div className="grid gap-3 border-t border-line p-4">
                     <div>
-                      <div className="mb-1.5 text-[13px] font-semibold">Passage</div>
+                      <div className="mb-1.5 text-sm font-semibold">Passage</div>
                       <Segmented options={['None', 'From library', 'Write new']} value={{ none: 'None', existing: 'From library', new: 'Write new' }[f.passageMode]} onChange={(v) => setExtra({ passageMode: { None: 'none', 'From library': 'existing', 'Write new': 'new' }[v] })} />
                       {f.passageMode === 'existing' && (
                         <Select aria-label="Passage from library" className="mt-3" value={f.passage_id} onChange={(e) => setExtra({ passage_id: e.target.value })} options={[{ value: '', label: 'Select a passage…' }, ...withIds(passages.stale?.data).map((p) => ({ value: p.id, label: p.title || 'Untitled' }))]} />
@@ -984,7 +1030,7 @@ function PassageForm({ value, onChange, resetKey }) {
         <Field label="Status"><Select value={value.status} onChange={(e) => onChange({ ...value, status: e.target.value })} options={[{ value: 'draft', label: 'Draft' }, { value: 'published', label: 'Published' }]} /></Field>
       </div>
       <div className="grid gap-1.5">
-        <span className="text-[13px] font-semibold text-ink">Passage text</span>
+        <span className="text-sm font-semibold text-ink">Passage text</span>
         <Segmented options={LANGS.map((l) => l.label)} value={LANGS.find((l) => l.value === lang)?.label} onChange={(v) => setLang(LANGS.find((l) => l.label === v).value)} />
         <QuestionEditor key={lang} resetKey={`${resetKey}|${lang}`} value={value.texts?.[lang] || ''} onChange={(html) => onChange({ ...value, texts: { ...value.texts, [lang]: html } })} placeholder={`Passage text in ${LANGS.find((l) => l.value === lang)?.label}…`} minRows={8} />
       </div>

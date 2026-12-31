@@ -86,7 +86,7 @@ export default function QuestionWise({ questions, showGrid = false }) {
                 className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap ${on ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
               >
                 {name === 'all' ? 'All subjects' : name}
-                <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] ${on ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>{n}</span>
+                <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-xs ${on ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>{n}</span>
               </button>
             )
           })}
@@ -112,7 +112,7 @@ export default function QuestionWise({ questions, showGrid = false }) {
                   type="button"
                   onClick={() => pick(q)}
                   title={`Q${q.n}: ${statusOf(q.status).label} · ${secs(q.time_seconds)}`}
-                  className={`h-7 rounded text-[10px] font-semibold tabular-nums transition hover:ring-2 hover:ring-indigo-300 ${statusOf(q.status).cell} ${picked === q.n ? 'ring-2 ring-indigo-500' : ''}`}
+                  className={`h-7 rounded text-xs font-semibold tabular-nums transition hover:ring-2 hover:ring-indigo-300 ${statusOf(q.status).cell} ${picked === q.n ? 'ring-2 ring-indigo-500' : ''}`}
                 >
                   {q.n}
                 </button>

@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { SEP, leafOf } from '../lib/categoryTree'
 import TreeNav from './TreeNav'
+import { plural } from '../lib/format'
 import { Button, IconButton, cx } from './ui'
 
 /** The category tree beside the items; on small screens it folds behind a button. onNew(parentPath) adds a category.
@@ -69,5 +70,43 @@ export function CategoryPath({ kind, category, onPick, onAdd, onEdit, onDelete }
         </span>
       )}
     </div>
+  )
+}
+
+/** Panel above the items: the open category (or "All …") with its count and actions, then `children` (search and
+ *  filters) under it. The actions are left out when their handler is. */
+export function CategoryHeader({ kind, category, count, onPick, onAdd, onEdit, onDelete, children }) {
+  const parents = category ? category.split(SEP).slice(0, -1) : []
+  const link = 'rounded font-medium hover:text-brand hover:underline'
+  return (
+    <section aria-label="Category" className="mb-4 rounded-2xl border border-line bg-white p-4 shadow-sm shadow-ink/5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          {category && (
+            <nav aria-label="Parent categories" className="mb-0.5 flex flex-wrap items-center gap-1 text-xs text-ink-2">
+              <button type="button" className={link} onClick={() => onPick('')}>{kind.all}</button>
+              {parents.map((name, i) => (
+                <span key={i} className="inline-flex items-center gap-1">
+                  <ChevronRight className="size-3" />
+                  <button type="button" className={link} onClick={() => onPick(parents.slice(0, i + 1).join(SEP))}>{name}</button>
+                </span>
+              ))}
+            </nav>
+          )}
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="min-w-0 text-lg font-bold break-words">{category ? leafOf(category) : kind.all}</h2>
+            {count !== undefined && <span className="text-sm text-ink-2 tabular-nums">{plural(count, kind.one)}</span>}
+          </div>
+        </div>
+        {onEdit && (
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="secondary" className="mr-1" icon={FolderPlus} onClick={onAdd}>Add sub-category</Button>
+            <IconButton icon={Pencil} label={`Edit category ${leafOf(category)}`} tone="brand" onClick={onEdit} />
+            <IconButton icon={Trash2} label={`Delete category ${leafOf(category)}`} tone="danger" onClick={onDelete} />
+          </div>
+        )}
+      </div>
+      <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:items-center">{children}</div>
+    </section>
   )
 }

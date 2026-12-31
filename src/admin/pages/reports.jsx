@@ -241,7 +241,7 @@ export function ReportDetailPage() {
                     value={idx}
                     onChange={(e) => setCur(Number(e.target.value))}
                     options={visible.map((v, i) => ({ value: i, label: `Question ${v.n} · ${v.state[0].toUpperCase()}${v.state.slice(1)}` }))}
-                    className="h-8 min-w-0 flex-1 text-[13px] sm:max-w-60"
+                    className="h-8 min-w-0 flex-1 text-sm sm:max-w-60"
                     aria-label="Go to question"
                   />
                   <span className="hidden text-xs text-ink-2 sm:inline">{idx + 1} of {visible.length}</span>

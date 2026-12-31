@@ -92,11 +92,11 @@ function BrandImage({ field, label, hint, url, onChanged, onError }) {
   }
   return (
     <div>
-      <div className="mb-2 text-[13px] font-semibold">{label}</div>
+      <div className="mb-2 text-sm font-semibold">{label}</div>
       <div className="grid place-items-center gap-2 rounded-2xl border-2 border-dashed border-line bg-page/60 p-4 text-center">
         {url ? <img src={url} alt={label} className="max-h-16 max-w-full object-contain" /> : <div className="text-xs text-ink-2">{hint}</div>}
         <div className="flex gap-2">
-          <label className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-line bg-white px-3 text-[13px] font-semibold hover:text-brand">
+          <label className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-line bg-white px-3 text-sm font-semibold hover:text-brand">
             <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={pick} disabled={busy} />
             {busy ? 'Uploading…' : url ? 'Replace' : 'Upload'}
           </label>
@@ -108,14 +108,19 @@ function BrandImage({ field, label, hint, url, onChanged, onError }) {
 }
 
 function BrandingTab({ profile, onSaved, reload, onError }) {
+  // Also tells the top bar (AdminLayout) to load the new logo and favicon.
+  const brandingChanged = () => {
+    reload()
+    window.dispatchEvent(new Event('admin:branding'))
+  }
   const [f, setF] = useState(() => ({ meta_title: profile.meta_title || '', meta_description: profile.meta_description || '', meta_keywords: profile.meta_keywords || '' }))
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }))
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card title="Logo & favicon">
         <div className="grid gap-4 sm:grid-cols-2">
-          <BrandImage field="logo" label="Logo" hint="PNG or JPG, 400×120, up to 2 MB" url={profile.logo} onChanged={reload} onError={onError} />
-          <BrandImage field="favicon" label="Favicon" hint="PNG or JPG, square, 64×64" url={profile.favicon} onChanged={reload} onError={onError} />
+          <BrandImage field="logo" label="Logo" hint="PNG or JPG, 400×120, up to 2 MB" url={profile.logo} onChanged={brandingChanged} onError={onError} />
+          <BrandImage field="favicon" label="Favicon" hint="PNG or JPG, square, 64×64" url={profile.favicon} onChanged={brandingChanged} onError={onError} />
         </div>
       </Card>
       <Card title="Page title & meta data">
@@ -356,7 +361,7 @@ function SectionFields({ section, data, onChange }) {
         const setRows = (next) => onChange({ ...data, [list.name]: next })
         return (
           <div key={list.name} className="grid gap-2">
-            <div className="text-[13px] font-semibold">{list.label} <span className="font-normal text-ink-2">({rows.length}/{list.max})</span></div>
+            <div className="text-sm font-semibold">{list.label} <span className="font-normal text-ink-2">({rows.length}/{list.max})</span></div>
             {rows.map((row, i) => (
               <div key={i} className="grid gap-2 rounded-xl border border-line p-3">
                 <div className="flex items-center justify-between text-xs font-semibold text-ink-2">#{i + 1}{rows.length > list.min && <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} />}</div>
@@ -775,7 +780,7 @@ export function TicketDetailPage() {
                 {me ? <Avatar name={user?.name || m.sender_name || 'You'} size="sm" /> : <span className="grid size-7 place-items-center rounded-full bg-brand text-white"><LifeBuoy className="size-4" /></span>}
                 <div className={cx('max-w-[75%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-line', me ? 'rounded-br-sm bg-brand text-white' : 'rounded-bl-sm bg-page')}>
                   {m.message}
-                  <div className={cx('mt-1 text-[10px]', me ? 'text-white/70' : 'text-ink-2')}>{me ? 'You' : m.sender_name || 'psofts Support'} · {fmtDateTime(m.created_at)}</div>
+                  <div className={cx('mt-1 text-xs', me ? 'text-white/70' : 'text-ink-2')}>{me ? 'You' : m.sender_name || 'psofts Support'} · {fmtDateTime(m.created_at)}</div>
                 </div>
               </div>
             )

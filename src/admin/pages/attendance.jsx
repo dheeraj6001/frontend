@@ -50,6 +50,73 @@ function BatchModal({ batch, onClose, onSaved }) {
   )
 }
 
+/** Present / late / absent as one bar; what is left of it is not marked yet. */
+function MarksBar({ x, className }) {
+  const all = Math.max(x.students, x.marked) || 1
+  return (
+    <div className={cx('flex h-2 overflow-hidden rounded-full bg-line', className)} aria-hidden="true">
+      {[['present', 'bg-green-500'], ['late', 'bg-amber-400'], ['absent', 'bg-red-500']].map(([k, tone]) => x[k] > 0 && <span key={k} className={tone} style={{ width: `${(x[k] / all) * 100}%` }} />)}
+    </div>
+  )
+}
+
+const MarksKey = ({ x, className }) => (
+  <div className={cx('flex flex-wrap gap-y-1 text-xs text-ink-2', className)}>
+    {[['present', 'Present', 'bg-green-500'], ['late', 'Late', 'bg-amber-400'], ['absent', 'Absent', 'bg-red-500']].map(([k, label, tone]) => (
+      <span key={k} className="inline-flex items-center gap-1.5"><i className={cx('size-2 rounded-full', tone)} />{label} <b className="text-ink tabular-nums">{x[k]}</b></span>
+    ))}
+  </div>
+)
+
+/** All batches together, for today. */
+function TodayPanel({ x }) {
+  const left = x.batches - x.done
+  return (
+    <section aria-label="Today" className="mb-5 grid gap-4 rounded-2xl border border-line bg-white p-5 shadow-sm shadow-ink/5 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:gap-8">
+      <div>
+        <div className="text-2xl font-bold tabular-nums">{x.done} of {x.batches}</div>
+        <div className="text-sm text-ink-2">{left ? `${x.batches === 1 ? 'batch' : 'batches'} done today` : 'All batches done today'}</div>
+      </div>
+      <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap justify-between gap-x-4 text-sm"><span className="font-semibold">Students marked</span><span className="text-ink-2 tabular-nums">{x.marked} of {x.students}</span></div>
+        <MarksBar x={x} />
+        <MarksKey x={x} className="mt-2.5 gap-x-4" />
+      </div>
+    </section>
+  )
+}
+
+/** Where a batch stands today: its label, and what its button does. */
+function todayOf(b, today) {
+  const x = b.day
+  if (b.date > today) return { label: `Starts ${fmtDate(b.date)}`, tone: 'gray' }
+  if (x?.marked && x.marked >= x.students) return { label: 'Done', tone: 'green', action: 'View', variant: 'secondary', x }
+  if (x?.marked) return { label: `${x.marked} of ${x.students} marked`, tone: 'amber', action: 'Continue', x }
+  if (!b.students_total) return { label: 'No students', tone: 'gray', action: 'Add students', variant: 'secondary' }
+  return { label: 'Not taken', tone: 'gray', action: 'Take attendance' }
+}
+
+function BatchRow({ b, today, about, opening, onOpen, onEdit, onDelete }) {
+  const t = todayOf(b, today)
+  return (
+    <li className="grid gap-3 px-4 py-4 transition hover:bg-page/60 sm:px-5 lg:grid-cols-[minmax(0,1fr)_240px_240px] lg:items-center lg:gap-6">
+      <div className="min-w-0">
+        <div className="font-semibold break-words">{b.title}</div>
+        <div className="mt-0.5 text-sm text-ink-2">{[about, plural(b.students_total ?? 0, 'student'), `${plural(b.days_taken ?? 0, 'day')} opened`].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div className="min-w-0">
+        <Badge tone={t.tone} dot>{t.label}</Badge>
+        {t.x && <><MarksBar x={t.x} className="mt-2 h-1.5" /><MarksKey x={t.x} className="mt-1.5 gap-x-3" /></>}
+      </div>
+      <div className="flex items-center gap-1 lg:justify-end">
+        {t.action && <Button variant={t.variant} className="mr-1 max-lg:flex-1 lg:w-40" aria-label={`${t.action}: ${b.title}`} disabled={opening} onClick={onOpen}>{opening ? 'Opening…' : t.action}</Button>}
+        <IconButton icon={Pencil} label={`Edit ${b.title}`} tone="brand" onClick={onEdit} />
+        <IconButton icon={Trash2} label={`Delete ${b.title}`} tone="danger" onClick={onDelete} />
+      </div>
+    </li>
+  )
+}
+
 export function AttendancePage() {
   const navigate = useNavigate()
   const [text, setText] = useState('')
@@ -58,9 +125,14 @@ export function AttendancePage() {
   const [modal, setModal] = useState(null)
   const [notice, setNotice] = useState(null)
   const [opening, setOpening] = useState(null)
-  const res = useApi(API, { batches: true, page, size: 12, search })
+  const { courses, subjects } = useCoursesAndSubjects()
+  const today = isoDay()
+  const res = useApi(API, { batches: true, page, size: 12, search, day: today })
   const shown = res.data ?? res.stale
   const rows = withIds(shown?.results)
+  const total = shown?.total ?? 0
+  const summary = shown?.day_summary
+  const titleIn = (list, id) => list.find((x) => x.id === idOf(id))?.title
   const done = (text) => {
     setModal(null)
     setNotice({ tone: 'success', text })
@@ -69,42 +141,55 @@ export function AttendancePage() {
   async function openDay(b) {
     setOpening(b.id)
     try {
-      const r = await request(`${API}daily`, { method: 'POST', body: { batch_id: b.id, date: isoDay() } })
+      const r = await request(`${API}daily`, { method: 'POST', body: { batch_id: b.id, date: today } })
       navigate(`/admin/attendance/${r.session_id}`)
     } catch (err) {
       setNotice({ tone: 'error', text: err.message })
       setOpening(null)
     }
   }
+  const add = <Button icon={Plus} onClick={() => setModal({ edit: null })}>New batch</Button>
   return (
     <>
-      <PageHeader preview={false} title="Attendance" subtitle="Batches and their daily attendance." actions={<><Button variant="secondary" icon={BarChart3} to="/admin/attendance/report">Report</Button><Button icon={Plus} onClick={() => setModal({ edit: null })}>New batch</Button></>} />
+      <PageHeader
+        preview={false}
+        title="Attendance"
+        subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        actions={<><Button variant="secondary" icon={BarChart3} to="/admin/attendance/report">Report</Button>{add}</>}
+      />
       <PageNotice notice={notice} onClose={() => setNotice(null)} />
       <LoadError res={res} what="attendance" />
-      <Toolbar><SearchInput placeholder="Find a batch" value={text} onChange={(e) => setText(e.target.value)} /></Toolbar>
-      {!shown && res.loading ? (
-        <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading batches…</div></Card>
-      ) : rows.length === 0 ? (
-        <EmptyState icon={CalendarCheck} title={search ? 'No batches match' : 'No batches yet'} text="Create a batch, add its students, then take attendance each day." action={!search && <Button icon={Plus} onClick={() => setModal({ edit: null })}>New batch</Button>} />
+      {summary?.batches > 0 && <TodayPanel x={summary} />}
+      {!shown ? (
+        res.loading && <Card><div className="grid min-h-40 place-items-center text-sm text-ink-2">Loading batches…</div></Card>
+      ) : !rows.length && !search && !text ? (
+        <EmptyState icon={CalendarCheck} title="No batches yet" text="Create a batch, add its students, then take attendance each day." action={add} />
       ) : (
-        <>
-          <div className={cx('grid gap-4 md:grid-cols-2 xl:grid-cols-3', res.loading && 'opacity-60')}>
-            {rows.map((b) => (
-              <Card key={b.id} className="flex flex-col gap-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="grid size-11 place-items-center rounded-xl bg-brand-soft text-brand"><CalendarCheck className="size-5" /></div>
-                  <div className="flex"><IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => setModal({ edit: b })} /><IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setModal({ del: b })} /></div>
-                </div>
-                <div><div className="font-bold">{b.title}</div><div className="text-xs text-ink-2">Started {fmtDate(b.date)}</div></div>
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  {[['Students', b.students_total ?? 0], ['Days taken', b.days_taken ?? 0]].map(([k, v]) => <div key={k} className="rounded-xl bg-page py-2"><div className="font-bold">{v}</div><div className="text-[11px] text-ink-2">{k}</div></div>)}
-                </div>
-                <Button icon={Check} onClick={() => openDay(b)} disabled={opening === b.id}>{opening === b.id ? 'Opening…' : "Take today's attendance"}</Button>
-              </Card>
-            ))}
+        <section aria-label="Batches" className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-ink/5">
+          <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <h2 className="text-base font-bold">Batches <span className="font-normal text-ink-2 tabular-nums">{total}</span></h2>
+            <div className="w-full sm:w-72"><SearchInput placeholder="Find a batch" value={text} onChange={(e) => setText(e.target.value)} /></div>
           </div>
-          {(shown?.total ?? 0) > 12 && <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-white"><Pagination page={page} pageSize={12} total={shown.total} onPage={setPage} /></div>}
-        </>
+          {rows.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-ink-2">No batch matches “{search || text}”.</p>
+          ) : (
+            <ul className={cx('divide-y divide-line', res.loading && 'opacity-60')}>
+              {rows.map((b) => (
+                <BatchRow
+                  key={b.id}
+                  b={b}
+                  today={today}
+                  about={[titleIn(courses, b.class_id), titleIn(subjects, b.subject_id)].filter(Boolean).join(' · ')}
+                  opening={opening === b.id}
+                  onOpen={() => openDay(b)}
+                  onEdit={() => setModal({ edit: b })}
+                  onDelete={() => setModal({ del: b })}
+                />
+              ))}
+            </ul>
+          )}
+          {total > 12 && <div className="border-t border-line"><Pagination page={page} pageSize={12} total={total} onPage={setPage} /></div>}
+        </section>
       )}
       {modal && 'edit' in modal && <BatchModal batch={modal.edit} onClose={() => setModal(null)} onSaved={done} />}
       {modal?.del && (
@@ -204,7 +289,7 @@ function MonthCalendar({ month, onMonth, data, loading, error, selected, minDate
         <IconButton icon={ChevronRight} label="Next month" onClick={() => onMonth(shiftMonth(month, 1))} disabled={nextDisabled} />
       </div>
       <div className={cx('p-3', loading && 'opacity-60')}>
-        <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-ink-2">{WEEKDAYS.map((w) => <span key={w}>{w}</span>)}</div>
+        <div className="mb-1 grid grid-cols-7 text-center text-xs font-semibold text-ink-2">{WEEKDAYS.map((w) => <span key={w}>{w}</span>)}</div>
         <div className="grid grid-cols-7 gap-1">
           {cells.map((date, i) => {
             if (!date) return <span key={`e${i}`} />
@@ -228,7 +313,7 @@ function MonthCalendar({ month, onMonth, data, loading, error, selected, minDate
                 )}
               >
                 <span className={cx('font-semibold tabular-nums', date === today && 'text-brand')}>{Number(date.slice(8))}</span>
-                {x && <span className="text-[9px] leading-none font-bold text-ink-2 tabular-nums">{p != null ? `${p}%` : '—'}</span>}
+                {x && <span className="text-xs leading-none font-bold text-ink-2 tabular-nums">{p != null ? `${p}%` : '—'}</span>}
                 {busyDate === date && <span className="absolute inset-0 animate-pulse rounded-lg bg-brand/10" />}
               </button>
             )
@@ -237,10 +322,10 @@ function MonthCalendar({ month, onMonth, data, loading, error, selected, minDate
         {error && <p className="mt-2 text-xs text-red-600">{error.message}</p>}
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           {[['Days taken', taken.length], ['Average', avg != null ? `${avg}%` : '—'], ['Students', data?.students_total ?? '—']].map(([k, v]) => (
-            <div key={k} className="rounded-lg bg-page py-1.5"><div className="text-sm font-bold">{v}</div><div className="text-[10px] text-ink-2">{k}</div></div>
+            <div key={k} className="rounded-lg bg-page py-1.5"><div className="text-sm font-bold">{v}</div><div className="text-xs text-ink-2">{k}</div></div>
           ))}
         </div>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-2">
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-2">
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-green-200" />75%+</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-amber-200" />50–74%</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-red-200" />below 50%</span>

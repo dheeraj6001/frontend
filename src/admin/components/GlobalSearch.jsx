@@ -194,7 +194,7 @@ export default function GlobalSearch({ menu }) {
                   aria-pressed={scope === label}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pickScope(label)}
-                  className={cx('h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold transition', scope === label ? 'bg-brand text-white' : 'text-ink-2 hover:bg-page hover:text-ink')}
+                  className={cx('h-8 shrink-0 rounded-lg px-2.5 text-sm font-semibold transition', scope === label ? 'bg-brand text-white' : 'text-ink-2 hover:bg-page hover:text-ink')}
                 >
                   {label || 'All'}
                 </button>

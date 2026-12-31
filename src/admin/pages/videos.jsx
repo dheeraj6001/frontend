@@ -6,10 +6,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import { request } from '../api/client'
 import { useApi } from '../api/useApi'
-import { CategoryChips, CategoryIndex, CategoryPath } from '../components/categoryBrowse'
+import { CategoryChips, CategoryHeader, CategoryIndex } from '../components/categoryBrowse'
 import { CategoryModal, DeleteCategoryModal, TreeCategorySelect } from '../components/categoryForms'
 import { ConfirmModal, FileField, FormModal, LoadError, PageNotice } from '../components/dialogs'
-import { Button, Card, EmptyState, Field, IconButton, Input, PageHeader, Pagination, SearchInput, Select, StatusBadge, Textarea, Toolbar, cx } from '../components/ui'
+import { Button, Card, EmptyState, Field, IconButton, Input, PageHeader, Pagination, SearchInput, Select, StatusBadge, Textarea, cx } from '../components/ui'
 import { VIDEOS_TREE, isWithin, leafOf } from '../lib/categoryTree'
 import { idOf, plural, withIds } from '../lib/format'
 import { useDebounced, usePage } from '../lib/hooks'
@@ -102,7 +102,7 @@ function VideoFormModal({ video, categories, onCategoryCreated, onClose, onSaved
         </Field>
         <Field label="Thumbnail" hint={yt ? 'Taken from YouTube. You can choose your own (JPG or PNG, 16:9).' : 'JPG or PNG, 16:9. Filled in by itself for YouTube links.'}>
           <FileField endpoint={`${VIDEOS}upload`} value={f.thumbnail} onChange={(url) => setF((p) => ({ ...p, thumbnail: url }))} />
-          {yt && !f.thumbnail && <button type="button" disabled={fetching} onClick={() => fetchThumb(yt)} className="justify-self-start text-[13px] font-semibold text-brand hover:underline disabled:opacity-60">{fetching ? 'Getting the YouTube picture…' : 'Use YouTube picture'}</button>}
+          {yt && !f.thumbnail && <button type="button" disabled={fetching} onClick={() => fetchThumb(yt)} className="justify-self-start text-sm font-semibold text-brand hover:underline disabled:opacity-60">{fetching ? 'Getting the YouTube picture…' : 'Use YouTube picture'}</button>}
         </Field>
         <Field label="Title" required><Input value={f.title} onChange={set('title')} placeholder={waiting('title') ? 'Getting the title from YouTube…' : ''} /></Field>
         <Field label="Category">
@@ -175,26 +175,24 @@ export function VideosPage() {
       <div className="grid items-start gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
         <CategoryIndex kind={VIDEOS_TREE} tree={tree} added={added} total={allRes.stale?.total} value={category} onChange={setCategory} onNew={(parent) => setModal({ newCat: parent })} />
         <div className="min-w-0">
-          <Toolbar>
-            <SearchInput placeholder="Search by title…" value={text} onChange={(e) => setText(e.target.value)} />
-            <Select className="sm:w-36" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'All statuses' }, { value: 'published', label: 'Published' }, { value: 'draft', label: 'Draft' }]} />
-          </Toolbar>
-          {category && (
-            <CategoryPath
-              kind={VIDEOS_TREE}
-              category={category}
-              onPick={setCategory}
-              {...(current && category !== 'Other' && {
-                onAdd: () => setModal({ newCat: category }),
-                onEdit: () => setModal({ editCat: category }),
-                onDelete: () => setModal({ delCat: current }),
-              })}
-            />
-          )}
+          <CategoryHeader
+            kind={VIDEOS_TREE}
+            category={category}
+            count={category ? current?.count : allRes.stale?.total}
+            onPick={setCategory}
+            {...(current && category !== 'Other' && {
+              onAdd: () => setModal({ newCat: category }),
+              onEdit: () => setModal({ editCat: category }),
+              onDelete: () => setModal({ delCat: current }),
+            })}
+          >
+            <div className="min-w-0 sm:flex-1"><SearchInput className="sm:max-w-none!" placeholder="Search by title…" value={text} onChange={(e) => setText(e.target.value)} /></div>
+            <Select className="sm:w-40" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'All statuses' }, { value: 'published', label: 'Published' }, { value: 'draft', label: 'Draft' }]} />
+          </CategoryHeader>
           {current?.children.length > 0 && !search && !status && <CategoryChips nodes={current.children} onPick={setCategory} />}
-          {shown && filtered && (
+          {shown && (search || status) && (
             <p className="mb-3 text-sm text-ink-2">
-              {plural(total, 'video')}{category ? ` in ${leafOf(category)}${current?.children.length ? ' and its sub-categories' : ''}` : ''}{search ? ` for “${search}”` : ''}. <button type="button" className="font-semibold text-brand hover:underline" onClick={() => { setText(''); setCategory(''); setStatus('') }}>Clear</button>
+              {plural(total, 'video')}{category ? ` in ${leafOf(category)}${current?.children.length ? ' and its sub-categories' : ''}` : ''}{search ? ` for “${search}”` : ''}. <button type="button" className="font-semibold text-brand hover:underline" onClick={() => { setText(''); setStatus('') }}>Clear filters</button>
             </p>
           )}
           {!shown && res.loading ? (
@@ -209,7 +207,7 @@ export function VideosPage() {
                     <div className={cx('relative grid aspect-video place-items-center overflow-hidden rounded-xl shadow-md', !v.thumbnail && `bg-linear-135 ${gradientFor(v.id)}`)}>
                       {v.thumbnail && <img src={v.thumbnail} alt="" className="absolute inset-0 size-full object-cover" />}
                       <button type="button" aria-label={`Play ${v.title}`} onClick={() => setModal({ play: v })} className="relative grid size-12 place-items-center rounded-full bg-white/90 text-brand shadow transition group-hover:scale-110"><Play className="size-5 fill-current" /></button>
-                      {v.duration && <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{v.duration}</span>}
+                      {v.duration && <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-white">{v.duration}</span>}
                       <div className="absolute top-2 right-2 flex gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
                         <span className="rounded-lg bg-white/90"><IconButton icon={Eye} label="Watch" onClick={() => setModal({ play: v })} /></span>
                         <span className="rounded-lg bg-white/90"><IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => request(`${VIDEOS}${v.id}`).then((r) => setModal({ edit: r.results || v }), (err) => setNotice({ tone: 'error', text: err.message }))} /></span>

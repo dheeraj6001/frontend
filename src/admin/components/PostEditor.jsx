@@ -15,13 +15,14 @@ const TOOLBAR = [
 /**
  * value: HTML. onChange(html). Like RichText it is uncontrolled while typing; pass a new
  * `resetKey` to load a different value (eg. after the post has been fetched).
+ * uploadImage(file) → URL: replaces the admin media library upload (the superadmin panel has its own).
  */
-export default function PostEditor({ value = '', onChange, placeholder = 'Start writing your post…', resetKey, className }) {
+export default function PostEditor({ value = '', onChange, placeholder = 'Start writing your post…', resetKey, className, uploadImage }) {
   const host = useRef(null)
   const editor = useRef(null)
-  const latest = useRef({ value, onChange })
+  const latest = useRef({ value, onChange, uploadImage })
   useLayoutEffect(() => {
-    latest.current = { value, onChange }
+    latest.current = { value, onChange, uploadImage }
   })
   const [error, setError] = useState(null)
   const [ready, setReady] = useState(false)
@@ -35,7 +36,7 @@ export default function PostEditor({ value = '', onChange, placeholder = 'Start 
       .then(({ ClassicEditor }) => {
         if (cancelled) return null
         return ClassicEditor.create(el, {
-          extraPlugins: [mediaUploadAdapter()],
+          extraPlugins: [uploadImage ? mediaUploadAdapter(undefined, (file) => latest.current.uploadImage(file)) : mediaUploadAdapter()],
           removePlugins: PREMIUM,
           toolbar: { items: TOOLBAR, shouldNotGroupWhenFull: false },
           placeholder,

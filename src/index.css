@@ -8,7 +8,27 @@
 }
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  /* Typography follows LinkedIn: the device's own font, 12 / 14 / 16 / 20 / 24px text, near-black and grey text,
+     blue links. Use text-xs, -sm, -base, -lg and -2xl rather than sizes in between. */
+  --font-sans: -apple-system, system-ui, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Fira Sans', Ubuntu, Oxygen, Cantarell, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.4;
+
+  /* Text only (text-*): backgrounds and borders of the same name keep their --color-* value. */
+  --text-color-ink: #191919;
+  --text-color-ink-2: #666666;
+  --text-color-brand: #0a66c2;
+  --text-color-slate-900: #191919;
+  --text-color-slate-800: #191919;
+  --text-color-slate-700: #404040;
+  --text-color-slate-600: #666666;
+  --text-color-slate-500: #666666;
+  --text-color-slate-400: #666666;
+  --text-color-indigo-500: #004182; /* links on hover */
+  --text-color-indigo-600: #0a66c2;
+  --text-color-indigo-700: #0a66c2;
+  --text-color-blue-600: #0a66c2;
+  --text-color-blue-700: #0a66c2;
 
   /* Admin panel (src/admin) brand colours: bg-brand, text-accent, from-brand-light, border-line, … */
   --color-brand-light: #0a63f2;
@@ -20,7 +40,6 @@
   --color-ink-2: #646b80;
   --color-line: #e6e9f2;
   --color-page: #f6f7fb;
-  --font-admin: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 /* A few repeated patterns, kept as Tailwind component classes so the JSX stays readable. */
@@ -95,16 +114,15 @@ body {
 .rich td, .rich th { border: 1px solid #e2e8f0; padding: 0.25rem 0.5rem; }
 .rich ul { list-style: disc; padding-left: 1.25rem; }
 .rich ol { list-style: decimal; padding-left: 1.25rem; }
-.rich a { color: #4f46e5; text-decoration: underline; }
+.rich a { color: #0a66c2; text-decoration: underline; }
 .rich h1, .rich h2, .rich h3 { font-weight: 600; margin: 0.75rem 0 0.25rem; }
 mjx-container { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 
 /* ---------- Admin panel (src/admin) ----------
    AdminApp puts `admin-panel` on <html> while it is showing. The admin pages are
-   light-only and use their own font, so they override the shared body style. */
+   light-only and have their own colours, so they override the shared body style. */
 html.admin-panel body {
   @apply min-w-80 bg-page text-ink;
-  font-family: var(--font-admin);
 }
 @layer base {
   html.admin-panel button {
@@ -114,6 +132,7 @@ html.admin-panel body {
 
 /* Blog post editor (components/PostEditor.jsx): restore what Tailwind's reset strips
    from the CKEditor writing area, and keep its toolbar in view while scrolling. */
+.post-editor, .question-editor { --ck-font-face: var(--font-sans); }
 .post-editor .ck.ck-editor__top { position: sticky; top: 4rem; z-index: 5; }
 .post-editor .ck-editor__editable_inline { min-height: 60vh; padding: 1rem 1.5rem !important; font-size: 1.05rem; line-height: 1.75; }
 .post-editor .ck-content h2 { font-size: 1.6rem; font-weight: 700; margin: 1.4em 0 .5em; }
@@ -122,8 +141,8 @@ html.admin-panel body {
 .post-editor .ck-content p { margin: 0 0 .9em; }
 .post-editor .ck-content ul { list-style: disc; padding-left: 1.5rem; margin: 0 0 .9em; }
 .post-editor .ck-content ol { list-style: decimal; padding-left: 1.5rem; margin: 0 0 .9em; }
-.post-editor .ck-content a { color: var(--color-brand); text-decoration: underline; }
-.post-editor .ck-content blockquote { border-left: 4px solid var(--color-line); padding-left: 1rem; color: var(--color-ink-2); font-style: italic; }
+.post-editor .ck-content a { color: #0a66c2; text-decoration: underline; }
+.post-editor .ck-content blockquote { border-left: 4px solid var(--color-line); padding-left: 1rem; color: #666666; font-style: italic; }
 .post-editor .ck-content img { max-width: 100%; height: auto; }
 .post-editor .ck-content hr { margin: 1.5em 0; border-color: var(--color-line); }
 
